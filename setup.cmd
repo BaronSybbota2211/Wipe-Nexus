@@ -37,6 +37,8 @@ if not exist "%EXE%" (echo [ERROR] %EXE% not found after copy. & goto :fail)
 
 echo [6/6] Creating desktop shortcut (program icon)...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $old=Join-Path $d 'Rust Companion.lnk'; if (Test-Path $old) { Remove-Item $old -Force }; $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Wipe Nexus.lnk')); $s.TargetPath=$env:EXE; $s.WorkingDirectory=$env:INSTALL; $s.IconLocation=($env:EXE + ',0'); $s.Description='Wipe Nexus - All-in-One Toolkit for Rust'; $s.Save()" >> "%LOG%" 2>&1 || (echo [ERROR] Could not create the desktop shortcut, see setup.log & goto :fail)
+echo Creating Start Menu shortcut (same icon; an existing shortcut is updated, not duplicated)...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Programs'); $old=Join-Path $d 'Rust Companion.lnk'; if (Test-Path $old) { Remove-Item $old -Force }; $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Wipe Nexus.lnk')); $s.TargetPath=$env:EXE; $s.WorkingDirectory=$env:INSTALL; $s.IconLocation=($env:EXE + ',0'); $s.Description='Wipe Nexus - All-in-One Toolkit for Rust'; $s.Save()" >> "%LOG%" 2>&1 || echo [WARN] Could not create the Start Menu shortcut, see setup.log
 rem Refresh the Windows icon cache so the shortcut shows the new logo right away
 ie4uinit.exe -show >nul 2>&1
 if exist "%~dp0Rust Companion Setup.lnk" del /q "%~dp0Rust Companion Setup.lnk" >nul 2>&1
@@ -45,7 +47,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=(New-Object -ComObjec
 
 echo.
 echo Done. Installed: %EXE%
-echo Desktop shortcut: Wipe Nexus
+echo Shortcuts: Wipe Nexus (Desktop and Start Menu)
 pause
 exit /b 0
 

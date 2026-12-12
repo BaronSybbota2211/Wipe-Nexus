@@ -126,7 +126,15 @@ public sealed class Database
         // v13: зарезервирован (номер уже использовала промежуточная сборка). Ничего не меняет и ничего не удаляет: таблица rp_user_markers этой сборки, если она есть, остаётся нетронутой.
         @"SELECT 1;",
         // v14: уведомление о входе наблюдаемого игрока включается им самим (кнопка «Уведомления»); раньше флаг ничего не делал, поэтому у всех существующих записей он выключается
-        @"UPDATE watch_entries SET notify_join=0;"
+        @"UPDATE watch_entries SET notify_join=0;",
+        // v15: очередь надёжной доставки уведомлений о входе/выходе наблюдаемых игроков. Событие записывается в очередь вместе с ключом дедупликации (notified_events)
+        // и остаётся там, пока не будет доставлено или не истечёт срок; состояние по каналам — в state_json. Существующие данные не затрагиваются.
+        @"CREATE TABLE notification_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, event_key TEXT NOT NULL UNIQUE, watch_id INTEGER NULL, kind TEXT NOT NULL,
+            title TEXT NOT NULL, chat_text TEXT NOT NULL, overlay_text TEXT NOT NULL, ext_title TEXT NOT NULL, ext_text TEXT NOT NULL,
+            server_name TEXT NOT NULL DEFAULT '', server_host TEXT NOT NULL DEFAULT '', group_id INTEGER NULL, throttle_key TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+            state_json TEXT NOT NULL DEFAULT '{}', last_error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+          CREATE INDEX ix_notification_outbox_due ON notification_outbox(status, next_attempt_at);"
     };
 
     /// <summary>Актуальная версия схемы = число миграций = PRAGMA user_version свежей базы.</summary>

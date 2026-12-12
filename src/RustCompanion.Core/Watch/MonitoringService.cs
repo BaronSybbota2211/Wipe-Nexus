@@ -7,11 +7,12 @@ using RustCompanion.Core.Services;
 namespace RustCompanion.Core.Watch;
 
 /// <summary>Вычисленный индикатор наблюдаемого игрока: цвет, действующий уровень достоверности и пояснение для подсказки.</summary>
-public sealed record PlayerIndicatorInfo(PlayerIndicator Indicator, IdentityLevel Level, string Detail);
+public sealed record PlayerIndicatorInfo(PlayerIndicator Indicator, IdentityLevel Level, string Detail, PresenceStatus Presence = PresenceStatus.NoData);
 
 /// <summary>
 /// Один цикл проверки: независимо по каждому игроку на каждом сервере. Запросы идут последовательно через rate limiter.
-/// Уведомляется только подтверждённый выход игрока (вход, смена сервера и возвращение не уведомляются).
+/// Уведомления о входе (если включены у игрока) и подтверждённом выходе идут через очередь доставки (<see cref="WatchOutboxProcessor"/>): событие не теряется при ошибке канала,
+/// повторяется с паузой и не отправляется дважды.
 /// </summary>
 public sealed class MonitoringService
 {
@@ -25,6 +26,8 @@ public sealed class MonitoringService
     private readonly ISteamStatusSource? _steam;
     private readonly IGameNotifier? _game;
     private readonly PlayerDirectoryRepository? _directory;
+    private readonly NotificationOutboxRepository _outboxRepo;
+    private readonly WatchOutboxProcessor _outbox;
     private readonly Dictionary<long, (SteamPlayerStatus? Status, DateTimeOffset At)> _steamCache = new();
     private readonly Dictionary<long, PlayerIndicatorInfo> _indicators = new();
     private readonly object _lock = new();
@@ -37,7 +40,13 @@ public sealed class MonitoringService
     public MonitoringService(Database db, WatchRepository repo, IServerQuerySource bm, NotificationDispatcher dispatcher,
         ISettingsProvider settings, IClock clock, DiagnosticsService? diag = null,
         ISteamStatusSource? steam = null, IGameNotifier? game = null, PlayerDirectoryRepository? directory = null)
-    { _db = db; _repo = repo; _bm = bm; _dispatcher = dispatcher; _settings = settings; _clock = clock; _diag = diag; _steam = steam; _game = game; _directory = directory; }
+    {
+        _db = db; _repo = repo; _bm = bm; _dispatcher = dispatcher; _settings = settings; _clock = clock; _diag = diag; _steam = steam; _game = game; _directory = directory;
+        _outboxRepo = new NotificationOutboxRepository(db); _outbox = new WatchOutboxProcessor(_outboxRepo, game, dispatcher, clock, diag);
+    }
+
+    /// <summary>Журнал доставки уведомлений наблюдения: последние записи очереди (состояние по каждому каналу).</summary>
+    public Task<IReadOnlyList<OutboxItem>> DeliveryJournalAsync(int limit = 50, CancellationToken ct = default) => _outboxRepo.ListRecentAsync(limit, ct);
 
     /// <summary>Текущие индикаторы по идентификатору записи наблюдения (обновляются каждый цикл).</summary>
     public PlayerIndicatorInfo IndicatorFor(long watchId) { lock (_lock) return _indicators.TryGetValue(watchId, out var i) ? i : new PlayerIndicatorInfo(PlayerIndicator.Unknown, IdentityLevel.Unconfirmed, "Ещё не проверялся"); }
@@ -66,61 +75,55 @@ public sealed class MonitoringService
             state.LastError = res.IsOk ? null : res.Message;
 
             var outcome = PresenceMonitor.Apply(state, obs with { ObservedAtUtc = _clock.UtcNow }, s.AbsenceConfirmations, s.AllowUntimestampedAbsence);
-            await _repo.SaveStateAsync(outcome.State, ct);
 
             var steamStatus = await GetSteamAsync(w, s, ct);
             var host = ServerKey.TryParse(srv.SourceKey, out var h, out var qp) ? h : srv.SourceKey; if (host == srv.SourceKey) qp = 0;
             var match = SteamMatch.Evaluate(steamStatus, host, qp);
             var level = SteamMatch.Effective(w.IdentityLevel, steamStatus);
             var indicator = PlayerIndicatorRules.Compute(level, outcome.State.Status, match);
-            lock (_lock) _indicators[w.Id] = new PlayerIndicatorInfo(indicator, level, Describe(level, outcome.State.Status, match, indicator));
+            lock (_lock) _indicators[w.Id] = new PlayerIndicatorInfo(indicator, level, Describe(level, outcome.State.Status, match, indicator), outcome.State.Status);
 
+            // События регистрируются в очереди ДО сохранения состояния: если приложение остановится между двумя записями, при следующей проверке то же событие получит тот же ключ
+            // и будет распознано как уже зарегистрированное (без дубля), а не потеряно. Доставка идёт отдельно, после регистрации.
+            groups.TryGetValue(w.GroupId ?? -1, out var g);
             foreach (var ev in outcome.Events)
             {
-                var isNew = await _repo.TryMarkNotifiedAsync(ev.EventKey, ev.AtUtc, ct); // сохраняется до отправки → нет дублей после перезапуска
+                // Вход/возвращение уведомляется только если включён у игрока (кнопка «Уведомления») и в его группе; выход — так же. Всё остальное — только история.
+                var notify = ev.Kind == WatchEventKind.Join ? w.NotifyJoin && (g?.NotifyJoin ?? true)
+                           : ev.Kind == WatchEventKind.Exit ? w.NotifyLeave && (g?.NotifyLeave ?? true) : false;
+                var entry = notify ? BuildEntry(w, srv.Name, host, level, ev) : null;
+                var isNew = await _outboxRepo.RegisterEventAsync(ev.EventKey, ev.AtUtc, entry, _clock.UtcNow, ct);
                 if (!isNew) continue;
                 await _repo.AddActivityAsync(w.Id, ev.AtUtc, ev.Kind == WatchEventKind.Join ? "join_confirmed" : "exit_confirmed",
                     ev.Kind == WatchEventKind.Exit ? $"Подтверждений отсутствия: {ev.Confirmations}" : "", ct);
-
-                // Вход/возвращение уведомляется только если включён у игрока (кнопка «Уведомления») и в его группе; выход — так же. Всё остальное — только история.
-                groups.TryGetValue(w.GroupId ?? -1, out var g);
-                if (ev.Kind == WatchEventKind.Join)
-                {
-                    if (w.NotifyJoin && (g?.NotifyJoin ?? true)) await NotifyJoinAsync(w, srv.Name, host, level, ev, ct);
-                    continue;
-                }
-                if (ev.Kind != WatchEventKind.Exit) continue;
-                if (!(w.NotifyLeave && (g?.NotifyLeave ?? true))) continue;
-                await NotifyExitAsync(w, srv.Name, host, level, ev, ct);
             }
+            await _repo.SaveStateAsync(outcome.State, ct);
         }
+
+        // Доставка: новые события и повторы прежних (в том числе оставшиеся после перезапуска). Ошибка доставки не прерывает цикл и не теряет событие.
+        try { await _outbox.ProcessDueAsync(ct); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { _diag?.Record("Очередь уведомлений", SourceState.Error, ex.GetType().Name + ": " + ex.Message); }
+        try { await _outboxRepo.PruneAsync(_clock.UtcNow - TimeSpan.FromDays(14), ct); } catch (Exception) { }
         CycleCompleted?.Invoke();
     }
 
-    private async Task NotifyJoinAsync(WatchEntry w, string serverName, string host, IdentityLevel level, WatchEvent ev, CancellationToken ct)
+    private static OutboxEntry BuildEntry(WatchEntry w, string serverName, string host, IdentityLevel level, WatchEvent ev)
     {
-        var note = level == IdentityLevel.Unconfirmed ? "\n(совпадение по нику, личность не подтверждена)" : "";
-        var chat = $"{w.Name} зашёл на {serverName}" + (level == IdentityLevel.Unconfirmed ? " (по нику, не подтверждено)" : "");
-        var overlay = $"{w.Name} зашёл на {serverName}{note}";
-        if (_game is not null)
-            await _game.NotifyAsync(new GameNotification(GameNotifyKind.PlayerJoin, chat, overlay, null, host), ct);
-        await _dispatcher.DispatchAsync(new NotificationMessage(NotifyKind.Join, $"{w.Name} зашёл на {serverName}",
-            $"Игрок обнаружен на сервере в списке Steam Query (опрос периодический, список может быть неполным).\nДостоверность: {level.Ru()}" +
-            (w.SteamId is null ? "" : $"\nSteamID: {w.SteamId}"), $"join:{w.Id}", w.GroupId), ct);
-    }
-
-    private async Task NotifyExitAsync(WatchEntry w, string serverName, string host, IdentityLevel level, WatchEvent ev, CancellationToken ct)
-    {
-        var note = level == IdentityLevel.Unconfirmed ? "\n(совпадение по нику, личность не подтверждена)" : "";
-        var chat = $"{w.Name} покинул {serverName}" + (level == IdentityLevel.Unconfirmed ? " (по нику, не подтверждено)" : "");
-        var overlay = $"{w.Name} покинул {serverName}{note}";
-        if (_game is not null)
-            await _game.NotifyAsync(new GameNotification(GameNotifyKind.PlayerExit, chat, overlay, null, host), ct);
-        // внешние каналы (Telegram/Discord) и Windows-уведомление — прежний механизм со своей защитой от частых повторов
-        await _dispatcher.DispatchAsync(new NotificationMessage(NotifyKind.Exit, $"{w.Name} покинул {serverName}",
+        var unconfirmed = level == IdentityLevel.Unconfirmed;
+        var note = unconfirmed ? "\n(совпадение по нику, личность не подтверждена)" : "";
+        var steamLine = w.SteamId is null ? "" : $"\nSteamID: {w.SteamId}";
+        if (ev.Kind == WatchEventKind.Join)
+        {
+            var chat = $"{w.Name} зашёл на {serverName}" + (unconfirmed ? " (по нику, не подтверждено)" : "");
+            return new OutboxEntry("join", w.Id, $"{w.Name} зашёл на {serverName}", chat, $"{w.Name} зашёл на {serverName}{note}", $"{w.Name} зашёл на {serverName}",
+                $"Игрок обнаружен на сервере в списке Steam Query (опрос периодический, список может быть неполным).\nДостоверность: {level.Ru()}" + steamLine, serverName, host, w.GroupId, $"join:{w.Id}");
+        }
+        var chatExit = $"{w.Name} покинул {serverName}" + (unconfirmed ? " (по нику, не подтверждено)" : "");
+        return new OutboxEntry("exit", w.Id, $"{w.Name} покинул {serverName}", chatExit, $"{w.Name} покинул {serverName}{note}", $"{w.Name} покинул {serverName}",
             $"Игрок не обнаружен на сервере после {ev.Confirmations} успешных проверок (опрос Steam Query периодический и список может быть неполным, это не гарантия выхода).\n" +
-            $"Последнее подтверждённое присутствие: {(ev.LastPresentUtc is null ? "неизвестно" : ev.LastPresentUtc.Value.ToLocalTime().ToString("g"))}\nДостоверность: {level.Ru()}" +
-            (w.SteamId is null ? "" : $"\nSteamID: {w.SteamId}"), $"exit:{w.Id}", w.GroupId), ct);
+            $"Последнее подтверждённое присутствие: {(ev.LastPresentUtc is null ? "неизвестно" : ev.LastPresentUtc.Value.ToLocalTime().ToString("g"))}\nДостоверность: {level.Ru()}" + steamLine,
+            serverName, host, w.GroupId, $"exit:{w.Id}");
     }
 
     private async Task<SteamPlayerStatus?> GetSteamAsync(WatchEntry w, AppSettings s, CancellationToken ct)

@@ -65,6 +65,19 @@ public sealed class RustMapsClient
     /// <summary>Страница карты на сайте: интерактивный просмотр с 3D, монументами, зонами, биомами и тепловыми картами. Работает без ключа.</summary>
     public static string ViewerUrl(int size, long seed) => $"https://rustmaps.com/map/{size.ToString(CultureInfo.InvariantCulture)}_{seed.ToString(CultureInfo.InvariantCulture)}";
 
+    /// <summary>
+    /// Исход последнего настоящего запроса к API RustMaps с ключом (null — запросов ещё не было). Отдельного способа проверить ключ мы не используем: статус строится только по реальным ответам.
+    /// Ok — ответ 200 (ключ работает); BadKey — 401/403; RateLimited/Error — сервис не ответил или лимит. NotGenerated (404) о ключе ничего не говорит.
+    /// </summary>
+    // Общее для процесса: клиент регистрируется как transient, а статус ключа должен быть одинаков и в окне карты, и в настройках.
+    private static int _lastObserved = -1;
+    private static long _lastObservedTicks;
+    public static RustMapsStatus? LastObservedStatus { get { var v = Volatile.Read(ref _lastObserved); return v < 0 ? null : (RustMapsStatus)v; } }
+    public static DateTimeOffset? LastObservedAtUtc { get { var t = Interlocked.Read(ref _lastObservedTicks); return t == 0 ? null : new DateTimeOffset(t, TimeSpan.Zero); } }
+    /// <summary>Сбрасывает запомненный статус (при смене или удалении ключа прежний результат больше не относится к ключу).</summary>
+    public static void ResetObservedStatus() { Interlocked.Exchange(ref _lastObserved, -1); Interlocked.Exchange(ref _lastObservedTicks, 0); }
+    private RustMapsResult Observe(RustMapsResult r) { Interlocked.Exchange(ref _lastObserved, (int)r.Status); Interlocked.Exchange(ref _lastObservedTicks, DateTimeOffset.UtcNow.UtcTicks); return r; }
+
     public async Task<RustMapsResult> GetMapAsync(int size, long seed, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_secrets.Get(SecretNames.RustMapsApiKey))) return new(RustMapsStatus.NoKey, "Ключ RustMaps API не задан (Настройки → RustMaps).");
@@ -116,7 +129,9 @@ public sealed class RustMapsClient
             : new RustMapsResult(RustMapsStatus.Error, "Карта найдена, но без идентификатора.");
     }
 
-    private async Task<RustMapsResult> FetchAsync(string path, int size, long seed, CancellationToken ct)
+    private async Task<RustMapsResult> FetchAsync(string path, int size, long seed, CancellationToken ct) => Observe(await FetchCoreAsync(path, size, seed, ct).ConfigureAwait(false));
+
+    private async Task<RustMapsResult> FetchCoreAsync(string path, int size, long seed, CancellationToken ct)
     {
         var key = _secrets.Get(SecretNames.RustMapsApiKey)?.Trim();
         try

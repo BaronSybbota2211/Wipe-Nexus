@@ -79,6 +79,8 @@ public sealed partial class ForecastViewModel : ServerBoundViewModel, IObservedH
     private readonly ObservedRepository _obs; private readonly IClock _clock; private readonly NotificationPrefs _prefs;
     private List<ObservedEvent> _events = new();
     public ObservedKind Kind { get; }
+    /// <summary>Последний рассчитанный прогноз (для сводки «Мониторинга»; расчёт тот же, что показан на этой вкладке).</summary>
+    public ForecastResult? LastResult { get; private set; }
     public string Title { get; }
     public string ButtonText { get; }
     public string Hint { get; }
@@ -120,6 +122,7 @@ public sealed partial class ForecastViewModel : ServerBoundViewModel, IObservedH
     {
         NotifyText = Fmt.NotifyStatus(_prefs, ForecastService.EventIdFor(Kind));
         var f = ForecastEngine.Compute(_events, _clock.UtcNow, ForecastService.OptionsFor(Kind));
+        LastResult = f;
         LastText = "Последнее наблюдение: " + Fmt.Local(f.Last);
         CountText = $"Наблюдений: {f.Observations}";
         if (f.State == ForecastState.Ready && f.Next is not null)
@@ -161,6 +164,8 @@ public sealed partial class BradleyViewModel : ServerBoundViewModel, IObservedHo
 {
     private readonly BradleyService _svc; private readonly ObservedRepository _obs; private readonly IClock _clock; private readonly NotificationPrefs _prefs;
     private BradleyStatus? _status;
+    /// <summary>Текущее состояние расчётного респавна после уничтожения (для сводки «Мониторинга»).</summary>
+    public BradleyStatus? Status => _status;
     public ObservableCollection<ObservedItemViewModel> Items { get; } = new();
     [ObservableProperty] private string _minText = "";
     [ObservableProperty] private string _maxText = "";
@@ -284,6 +289,8 @@ public sealed partial class DecayItemViewModel : ObservableObject
 {
     private readonly DecayViewModel _parent;
     public DecayObject Obj { get; }
+    /// <summary>Последний расчёт гниения (для сводки «Мониторинга»).</summary>
+    public DecayResult? Result { get; private set; }
     public DecayItemViewModel(DecayObject o, DecayViewModel p) { Obj = o; _parent = p; _notify = o.Notify; }
     public string Title => $"{Obj.Label} — {Obj.Element}, {DecayCalculator.MaterialRu(Obj.Material)}, {Obj.Grid.ToUpperInvariant()}";
     public ObservableCollection<string> Lines { get; } = new();
@@ -297,6 +304,7 @@ public sealed partial class DecayItemViewModel : ObservableObject
     public void Refresh(AppSettings s, DateTimeOffset now)
     {
         var r = DecayCalculator.Calculate(Obj, s, now);
+        Result = r;
         Lines.Clear();
         Lines.Add($"Обнаружено гниющим: {Fmt.Local(Obj.NoticedAtUtc)} • HP: {(Obj.Hp is null ? "неизвестно" : Obj.Hp.Value.ToString("0.##"))} / {(Obj.MaxHp is null ? "неизвестно" : Obj.MaxHp.Value.ToString("0.##"))}");
         switch (r.State)

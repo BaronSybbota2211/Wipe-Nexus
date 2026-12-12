@@ -62,6 +62,123 @@
         </ScrollViewer>
     </DataTemplate>
 
+    <!-- ===== Мониторинг: единая вкладка (боковая навигация + рабочая область). «Наблюдение за игроками» сюда не входит. ===== -->
+    <DataTemplate DataType="{x:Type vm:MonitoringCenterViewModel}">
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="МОНИТОРИНГ" Style="{StaticResource Eyebrow}" Margin="18,18,12,6"/>
+                    <ListBox ItemsSource="{Binding Sections}" SelectedItem="{Binding Selected, Mode=TwoWay}" Background="Transparent" BorderThickness="0"
+                             Foreground="{StaticResource Text}" ItemContainerStyle="{StaticResource NavItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="7,4,7,8">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}" FontSize="10.5" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <DockPanel Grid.Column="1">
+                <Border DockPanel.Dock="Top" Padding="24,14,24,10" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding ServerPickerVisible, Converter={StaticResource BoolVis}}" Margin="0,0,10,0">
+                                <TextBlock Text="Сервер" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox Width="220" ItemsSource="{Binding Servers}" SelectedItem="{Binding SelectedServer}"/>
+                            </StackPanel>
+                            <Button Content="Обновить" Command="{Binding RefreshCommand}" Padding="12,5"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="{Binding Selected.Title}" Style="{StaticResource H1}"/>
+                            <TextBlock Text="{Binding ConnectionText}" Style="{StaticResource Muted}" FontSize="12"/>
+                            <TextBlock Text="{Binding DataText}" Style="{StaticResource Muted}" FontSize="12"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <ContentControl Content="{Binding Current}"/>
+            </DockPanel>
+        </Grid>
+    </DataTemplate>
+
+    <DataTemplate x:Key="OverviewCardTemplate" DataType="{x:Type vm:OverviewCardViewModel}">
+        <Button Command="{Binding OpenCommand}" Padding="0" Margin="0,0,10,0" HorizontalContentAlignment="Stretch" Style="{StaticResource RowButton}">
+            <Border Style="{StaticResource CardBorder}" Margin="0">
+                <StackPanel>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Value}" FontSize="30" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+                    <TextBlock Text="{Binding Hint}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </Button>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:MonitoringOverviewViewModel}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24,16,24,24">
+            <UniformGrid Columns="4" Margin="0,0,-10,14">
+                <ContentControl Content="{Binding TimersCard}" ContentTemplate="{StaticResource OverviewCardTemplate}"/>
+                <ContentControl Content="{Binding EventsCard}" ContentTemplate="{StaticResource OverviewCardTemplate}"/>
+                <ContentControl Content="{Binding RespawnCard}" ContentTemplate="{StaticResource OverviewCardTemplate}"/>
+                <ContentControl Content="{Binding DecayCard}" ContentTemplate="{StaticResource OverviewCardTemplate}"/>
+            </UniformGrid>
+            <DockPanel Margin="0,0,0,6">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding UpdatedText}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Bottom"/>
+                <TextBlock Text="Ближайшие события" Style="{StaticResource SectionTitle}"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Отсортированы по времени. Время показывается только там, где оно известно: «Подтверждено» — по вашей отметке и фиксированному правилу, «Прогноз» — оценка по накопленным данным (не факт), «Ожидание» — времени пока нет, «Недоступно» — оценить нельзя."/>
+            <TextBlock Style="{StaticResource Muted}" Text="Пока нет событий: запустите ручной таймер, отметьте событие или добавьте РТ — они появятся здесь."
+                       Visibility="{Binding IsEmpty, Converter={StaticResource BoolVis}}"/>
+            <ItemsControl ItemsSource="{Binding Upcoming}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource CardBorder}" Margin="0,0,0,8" Padding="14,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <WrapPanel Margin="0,3,0,0">
+                                        <Border CornerRadius="8" Padding="8,1" Margin="0,0,8,0" Background="{Binding CertaintyColor}">
+                                            <TextBlock Text="{Binding CertaintyText}" FontSize="10.5" FontWeight="Bold" Foreground="#0B0B0B"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding TypeLabel}" Style="{StaticResource Muted}" FontSize="12" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{Binding ServerText}" Style="{StaticResource Muted}" FontSize="12"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="12,0,0,0">
+                                    <TextBlock Text="{Binding Countdown}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                    <Button Content="{Binding SectionTitle}" Command="{Binding OpenCommand}" Padding="10,2" FontSize="11" Margin="0,6,0,0" HorizontalAlignment="Right" Background="#3A424B"
+                                            ToolTip="Открыть соответствующий раздел"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:TimersSectionViewModel}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+            <TextBlock Text="{Binding Note}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="24,14,24,0"/>
+            <Border Style="{StaticResource CardBorder}" Margin="24,10,24,0">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Открыть «Контейнеры»" Command="{Binding OpenContainersCommand}" Padding="10,3" FontSize="12" Background="#3A424B"/>
+                        <TextBlock Text="Таймеры закрытых контейнеров (15 минут)" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock Text="Активных таймеров контейнеров нет." Style="{StaticResource Muted}" Margin="0,4,0,0" Visibility="{Binding NoContainers, Converter={StaticResource BoolVis}}"/>
+                    <ItemsControl ItemsSource="{Binding ContainerLines}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Margin="0,3,0,0"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                </StackPanel>
+            </Border>
+            <ContentControl Content="{Binding Group}"/>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
     <!-- Группа: ручной таймер + прогноз одного события -->
     <DataTemplate DataType="{x:Type vm:GroupViewModel}">
         <DockPanel>
@@ -414,54 +531,355 @@
     </DataTemplate>
 
     <!-- Настройки -->
-    <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="560" HorizontalAlignment="Left">
-            <TextBlock Text="Настройки" Style="{StaticResource H1}"/>
-            <TextBlock Text="Интервал опроса серверов, с" Style="{StaticResource Muted}"/><TextBox Text="{Binding ServerPollSeconds, UpdateSourceTrigger=LostFocus}"/>
-            <TextBlock Text="Интервал опроса Steam, с" Style="{StaticResource Muted}" Margin="0,8,0,0"/><TextBox Text="{Binding SteamPollSeconds, UpdateSourceTrigger=LostFocus}"/>
-            <TextBlock Text="Тайм-аут запроса, с" Style="{StaticResource Muted}" Margin="0,8,0,0"/><TextBox Text="{Binding RequestTimeoutSeconds, UpdateSourceTrigger=LostFocus}"/>
-            <CheckBox Content="Опрашивать серверы" IsChecked="{Binding ServerMonitoringEnabled}" Margin="0,12,0,0"/>
-            <CheckBox Content="Опрашивать Steam" IsChecked="{Binding SteamMonitoringEnabled}"/>
-                        <CheckBox Content="Сворачивать в трей при закрытии окна" IsChecked="{Binding CloseToTray}"/>
-            <TextBlock Text="Ключ Steam Web API" FontWeight="SemiBold" Margin="0,16,0,2"/>
-            <TextBlock Text="{Binding KeyStatus}" Style="{StaticResource Muted}"/>
-            <TextBox Text="{Binding SteamKeyInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
-            <TextBlock Text="Ключ RustMaps API" FontWeight="SemiBold" Margin="0,16,0,2"/>
-            <TextBlock Text="{Binding RustMapsKeyStatus}" Style="{StaticResource Muted}"/>
-            <TextBox Text="{Binding RustMapsKeyInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
+    <!-- ===== Центр настроек: девять разделов, объяснения простым языком, обзор готовности и мастер ===== -->
+    <DataTemplate DataType="{x:Type vm:SettingsCenterViewModel}">
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="НАСТРОЙКИ" Style="{StaticResource Eyebrow}" Margin="18,18,12,6"/>
+                    <ListBox ItemsSource="{Binding Sections}" SelectedItem="{Binding Selected, Mode=TwoWay}" Background="Transparent" BorderThickness="0"
+                             Foreground="{StaticResource Text}" ItemContainerStyle="{StaticResource NavItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="7,4,7,8">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}" FontSize="10.5" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <DockPanel Grid.Column="1">
+                <Border DockPanel.Dock="Bottom" Padding="24,10" Background="#111213" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+                        Visibility="{Binding ShowSaveBar, Converter={StaticResource BoolVis}}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Left" Content="Сохранить" Command="{Binding Settings.SaveCommand}" Margin="0,0,12,0"/>
+                        <TextBlock Text="{Binding Settings.Message}" Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                </Border>
+                <ContentControl Content="{Binding Current}"/>
+            </DockPanel>
+        </Grid>
+    </DataTemplate>
+
+    <!-- Обзор и состояние -->
+    <DataTemplate DataType="{x:Type vm:SettingsOverviewViewModel}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="820" HorizontalAlignment="Left">
+            <TextBlock Text="Обзор и состояние" Style="{StaticResource H1}"/>
+            <Border Style="{StaticResource CardBorder}" Margin="0,10,0,14">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Запустить мастер настройки" Command="{Binding StartWizardCommand}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Verdict}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <TextBlock Text="Подключения" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,6"/>
+            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,14">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Connections}">
+                        <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,0,0,6">
+                                <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding Color}" Margin="0,5,8,0" VerticalAlignment="Top"/>
+                                <StackPanel>
+                                    <TextBlock FontWeight="SemiBold"><Run Text="{Binding Title, Mode=OneWay}"/><Run Text=" — "/><Run Text="{Binding StatusText, Mode=OneWay}" Foreground="{Binding Color}"/></TextBlock>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <Button Content="Проверить ключ Steam" Command="{Binding CheckSteamCommand}" Padding="10,3" FontSize="12" Background="#3A424B"/>
+                        <TextBlock Text="{Binding CheckMessage}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                               Text="Ключ Steam проверяется реальным запросом к Steam. У RustMaps нет отдельной проверки ключа: его статус обновляется по результатам настоящих загрузок данных карты."/>
+                </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Ниже — что нужно приложению для работы. Красным отмечено то, без чего базовые функции не заработают, жёлтым — настроено, но сейчас не действует, серым — по желанию. Нажмите кнопку у пункта, чтобы перейти к нужному месту."/>
+            <ItemsControl ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource CardBorder}" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Ellipse Width="12" Height="12" Fill="{Binding StateColor}" VerticalAlignment="Top" Margin="0,5,0,0"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock FontSize="14" FontWeight="SemiBold"><Run Text="{Binding Title, Mode=OneWay}"/><Run Text="  —  "/><Run Text="{Binding StatusText, Mode=OneWay}" Foreground="{Binding StateColor}"/></TextBlock>
+                                    <TextBlock Text="{Binding ImportanceText}" Style="{StaticResource Muted}" FontSize="11"/>
+                                    <TextBlock Text="{Binding Why}" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"/>
+                                    <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0" Style="{StaticResource Muted}"><Run Text="Если не настроено: "/><Run Text="{Binding IfMissing, Mode=OneWay}"/></TextBlock>
+                                </StackPanel>
+                                <Button Grid.Column="2" Content="{Binding ActionText}" Command="{Binding GoCommand}" Padding="10,4" FontSize="12" VerticalAlignment="Top" Margin="12,0,0,0" Background="#3A424B"/>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <!-- Мастер первоначальной настройки -->
+    <DataTemplate DataType="{x:Type vm:SetupWizardViewModel}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="{Binding Progress}" Style="{StaticResource Eyebrow}"/>
+            <TextBlock Text="{Binding Current.Title}" Style="{StaticResource H1}"/>
+            <TextBlock Text="{Binding Current.Intro}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+
+            <Border Style="{StaticResource CardBorder}" Visibility="{Binding StepDone, Converter={StaticResource BoolVis}}" Margin="0,0,0,10">
+                <TextBlock Text="Этот шаг уже выполнен — можно переходить дальше." Foreground="#3FB950" FontWeight="SemiBold"/>
+            </Border>
+            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,10" DataContext="{Binding Item}" Visibility="{Binding NeedsAttention, Converter={StaticResource BoolVis}, FallbackValue=Collapsed}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Why}" TextWrapping="Wrap" FontSize="12"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0" Style="{StaticResource Muted}"><Run Text="Если пропустить: "/><Run Text="{Binding IfMissing, Mode=OneWay}"/></TextBlock>
+                </StackPanel>
+            </Border>
+
+            <!-- шаг: ключ Steam -->
+            <StackPanel Visibility="{Binding IsSteamKeyStep, Converter={StaticResource BoolVis}}">
+                <Button Content="Открыть страницу получения ключа Steam" Command="{Binding Settings.OpenSteamKeyPageCommand}" HorizontalAlignment="Left" Background="#3A424B"/>
+                <TextBlock Text="{Binding Settings.KeyStatus}" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+                <TextBox Text="{Binding Settings.SteamKeyInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
+                <Button Content="Сохранить и проверить ключ" Command="{Binding SaveAndCheckKeyCommand}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                <TextBlock Text="{Binding KeyCheck}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource Muted}" FontSize="12">
+                    <Run Text="Статус подключения: "/><Run Text="{Binding SteamConnection.StatusText, Mode=OneWay, FallbackValue=—}" Foreground="{Binding SteamConnection.Color, FallbackValue=#8A94A0}"/>
+                </TextBlock>
+                <TextBlock Text="Поиск серверов работает и без этого ключа — он нужен для профилей игроков, аватарок, часов и текущего сервера." Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+            <!-- шаг: ключ RustMaps (необязательный) -->
+            <StackPanel Visibility="{Binding IsRustMapsStep, Converter={StaticResource BoolVis}}">
+                <Border Style="{StaticResource CardBorder}" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" Text="Работает без ключа"/>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Text="Приложение целиком, поиск серверов, наблюдение, таймеры и прогнозы; карта сервера и её интерактивный просмотр на сайте RustMaps."/>
+                        <TextBlock FontWeight="SemiBold" Text="Требует ключ" Margin="0,8,0,0"/>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Text="Только данные и слои карт RustMaps (монументы, ресурсы, зоны), которые приложение запрашивает через API RustMaps."/>
+                    </StackPanel>
+                </Border>
+                <Button Content="Получить ключ на rustmaps.com" Command="{Binding Settings.OpenRustMapsDashboardCommand}" HorizontalAlignment="Left" Background="#3A424B"/>
+                <TextBlock Text="{Binding Settings.RustMapsKeyStatus}" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+                <TextBox Text="{Binding Settings.RustMapsKeyInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
+                <Button Content="Сохранить ключ" Command="{Binding SaveRustMapsKeyCommand}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                <TextBlock Margin="0,8,0,0" TextWrapping="Wrap">
+                    <Run Text="Статус: "/><Run Text="{Binding RustMapsConnection.StatusText, Mode=OneWay, FallbackValue=—}" Foreground="{Binding RustMapsConnection.Color, FallbackValue=#8A94A0}"/>
+                </TextBlock>
+                <TextBlock Text="{Binding RustMapsConnection.Detail}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+            </StackPanel>
+            <!-- шаги: серверы, игроки, Rust+ — работа на соответствующих вкладках -->
+            <Button Visibility="{Binding IsTabStep, Converter={StaticResource BoolVis}}" Content="{Binding TabButtonText}" Command="{Binding OpenTabCommand}" HorizontalAlignment="Left"/>
+            <!-- шаг: уведомления -->
+            <StackPanel Visibility="{Binding IsNotifyStep, Converter={StaticResource BoolVis}}">
+                <Button Content="Показать тестовую плашку Overlay" Command="{Binding ShowTestOverlayCommand}" HorizontalAlignment="Left"/>
+                <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="Каналы для входа и выхода игроков выбираются в «Настройки → Уведомления». Если плашки не видно поверх игры, Rust должен быть в режиме «Окно без рамки» или «Окно»."/>
+            </StackPanel>
+            <!-- итог -->
+            <StackPanel Visibility="{Binding IsLast, Converter={StaticResource BoolVis}}">
+                <TextBlock Text="Подключения" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                <ItemsControl ItemsSource="{Binding Connections}" Margin="0,0,0,10">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,0,0,6">
+                                <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding Color}" Margin="0,5,8,0" VerticalAlignment="Top"/>
+                                <StackPanel>
+                                    <TextBlock FontWeight="SemiBold"><Run Text="{Binding Title, Mode=OneWay}"/><Run Text=" — "/><Run Text="{Binding StatusText, Mode=OneWay}" Foreground="{Binding Color}"/></TextBlock>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding Summary}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,3">
+                                <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding StateColor}" Margin="0,0,8,0"/>
+                                <TextBlock TextWrapping="Wrap"><Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" — "/><Run Text="{Binding StatusText, Mode=OneWay}"/></TextBlock>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Content="Завершить" Command="{Binding FinishCommand}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                <TextBlock Text="{Binding FinishMessage}" Foreground="{StaticResource Accent}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                <TextBlock Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="Мастер считается пройденным только после нажатия «Завершить». Если закрыть окно раньше, он откроется снова при следующем запуске."/>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                <Button Content="Назад" Command="{Binding BackCommand}" Background="#3A424B" IsEnabled="{Binding IsNotFirst}"/>
+                <Button Content="Далее / пропустить" Command="{Binding NextCommand}" Visibility="{Binding IsNotLast, Converter={StaticResource BoolVis}}"/>
+            </StackPanel>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <!-- Подключения и источники данных -->
+    <DataTemplate DataType="{x:Type vm:ConnectionsPage}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="700" HorizontalAlignment="Left">
+            <TextBlock Text="Подключения и источники данных" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"
+                       Text="Здесь — откуда приложение берёт данные. Ключи хранятся на этом компьютере в зашифрованном виде (Windows DPAPI) и в файлы экспорта не попадают."/>
+
+            <TextBlock Text="Ключ Steam Web API" FontWeight="SemiBold" FontSize="15"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                       Text="Нужен для: добавления игроков по ссылке на профиль Steam, аватарок, часов в Rust и статуса «В сети / На сервере / Другой сервер». Ключ бесплатный. Без него эти функции не работают; поиск серверов, список игроков сервера, таймеры и прогнозы работают и так."/>
+            <TextBlock Text="{Binding Settings.KeyStatus}" Margin="0,6,0,0"/>
+            <TextBox Text="{Binding Settings.SteamKeyInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                <Button Content="Получить ключ на rustmaps.com" Command="{Binding OpenRustMapsDashboardCommand}" Background="#3A424B"/>
-                <Button Content="Удалить ключ RustMaps" Command="{Binding DeleteRustMapsKeyCommand}" Background="#3A424B"/>
+                <Button Content="Получить ключ на сайте Steam" Command="{Binding Settings.OpenSteamKeyPageCommand}" Background="#3A424B"/>
+                <Button Content="Удалить ключ" Command="{Binding Settings.DeleteKeyCommand}" Background="#3A424B"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                <Button Content="Сохранить" Command="{Binding SaveCommand}"/>
-                <Button Content="Удалить ключ" Command="{Binding DeleteKeyCommand}" Background="#3A424B"/>
-            </StackPanel>
-            <TextBlock Text="{Binding Message}" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
-            <TextBlock Text="Наблюдение за игроками (Steam Query)" FontWeight="SemiBold" Margin="0,20,0,2"/>
-            <TextBlock Text="Интервал проверки игроков, с (не меньше 30)" Style="{StaticResource Muted}" Margin="0,8,0,0"/><TextBox Text="{Binding WatchPollSeconds, UpdateSourceTrigger=LostFocus}"/>
-            <TextBlock Text="Подтверждений отсутствия для «Выход подтверждён»" Style="{StaticResource Muted}" Margin="0,8,0,0"/><TextBox Text="{Binding AbsenceConfirmations, UpdateSourceTrigger=LostFocus}"/>
-            <TextBlock Text="Мин. интервал между уведомлениями, с" Style="{StaticResource Muted}" Margin="0,8,0,0"/><TextBox Text="{Binding NotifyMinIntervalSeconds, UpdateSourceTrigger=LostFocus}"/>
-            <TextBlock Text="Внешние каналы (Telegram / Discord)" FontWeight="SemiBold" Margin="0,16,0,2"/>
-            <TextBlock Style="{StaticResource Muted}" Text="Какие события и каким способом показывать — на вкладке «Уведомления» (по умолчанию всё выключено)."/>
-            <CheckBox Content="Telegram" IsChecked="{Binding TelegramEnabled}"/>
-            <TextBlock Text="Токен бота Telegram" Style="{StaticResource Muted}"/><TextBox Text="{Binding TelegramTokenInput, UpdateSourceTrigger=PropertyChanged}"/>
-            <TextBlock Text="Chat ID" Style="{StaticResource Muted}" Margin="0,6,0,0"/><TextBox Text="{Binding TelegramChatId, UpdateSourceTrigger=PropertyChanged}"/>
-            <Button Content="Проверить Telegram" Command="{Binding TestTelegramCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
-            <CheckBox Content="Discord" IsChecked="{Binding DiscordEnabled}" Margin="0,10,0,0"/>
-            <TextBlock Text="URL вебхука Discord" Style="{StaticResource Muted}"/><TextBox Text="{Binding DiscordWebhookInput, UpdateSourceTrigger=PropertyChanged}"/>
-            <Button Content="Проверить Discord" Command="{Binding TestDiscordCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
-            <TextBlock Text="{Binding IntegrationStatus}" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
-            <TextBlock Text="Данные" FontWeight="SemiBold" Margin="0,16,0,4"/>
-            <CheckBox Content="Включать историю событий в экспорт" IsChecked="{Binding ExportActivity}"/>
+
+            <TextBlock Text="Ключ RustMaps API" FontWeight="SemiBold" FontSize="15" Margin="0,22,0,0"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                       Text="Необязательный. Нужен только для функций, использующих сведения о картах RustMaps. Без него всё остальное работает."/>
+            <TextBlock Text="{Binding Settings.RustMapsKeyStatus}" Margin="0,6,0,0"/>
+            <TextBox Text="{Binding Settings.RustMapsKeyInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,0"/>
             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                <Button Content="Экспорт" Command="{Binding ExportDataCommand}"/>
-                <Button Content="Импорт" Command="{Binding ImportDataCommand}" Background="#3A424B"/>
-                <Button Content="Резервная копия БД" Command="{Binding BackupDatabaseCommand}" Background="#3A424B"/>
+                <Button Content="Получить ключ на rustmaps.com" Command="{Binding Settings.OpenRustMapsDashboardCommand}" Background="#3A424B"/>
+                <Button Content="Удалить ключ RustMaps" Command="{Binding Settings.DeleteRustMapsKeyCommand}" Background="#3A424B"/>
             </StackPanel>
-            <TextBlock Text="Диагностика источников" FontWeight="SemiBold" Margin="0,20,0,4"/>
-            <Button Content="Обновить" Command="{Binding RefreshDiagnosticsCommand}" HorizontalAlignment="Left"/>
-            <ItemsControl ItemsSource="{Binding Diagnostics}" Margin="0,8,0,0"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Style="{StaticResource Muted}" FontSize="12"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+
+            <TextBlock Text="Rust+" FontWeight="SemiBold" FontSize="15" Margin="0,22,0,0"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                       Text="Связь с игрой: команда, умные устройства и отправка сообщений в Team Chat. Сопряжение выполняется на вкладке «Rust+». Без Rust+ уведомления можно получать через Overlay и уведомления Windows."/>
+            <Button Content="Открыть вкладку «Rust+»" Command="{Binding OpenRustPlus}" HorizontalAlignment="Left" Margin="0,6,0,0" Background="#3A424B"/>
+
+            <TextBlock Text="Steam Query (список игроков сервера)" FontWeight="SemiBold" FontSize="15" Margin="0,22,0,0"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                       Text="Это стандартный способ узнать у сервера Rust, сколько и каких игроков на нём. Ничего настраивать не нужно: он не требует ключей и входа. Ограничение: сервер сообщает только ник и время на сервере, поэтому игроки без привязки SteamID определяются по нику."/>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <!-- Поиск серверов и игроков -->
+    <DataTemplate DataType="{x:Type vm:DiscoveryPage}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="700" HorizontalAlignment="Left">
+            <TextBlock Text="Поиск серверов и игроков" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"
+                       Text="Как приложение узнаёт о серверах и игроках на них. Если здесь что-то выключено, списки игроков и поиск игрока по серверам устаревают или не обновляются."/>
+
+            <CheckBox Content="Опрашивать отслеживаемые серверы" IsChecked="{Binding Settings.ServerMonitoringEnabled}" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="22,0,0,0"
+                       Text="Нужно для базовой работы. Приложение регулярно спрашивает сервер, кто на нём играет. Выключено — не обновляются онлайн сервера и присутствие наблюдаемых игроков."/>
+            <TextBlock Text="Как часто опрашивать сервера, секунд" Style="{StaticResource Muted}" Margin="0,10,0,0"/>
+            <TextBox Text="{Binding Settings.ServerPollSeconds, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Меньше — свежее данные, но больше запросов к серверам. Подойдёт 60."/>
+
+            <CheckBox Content="Фоновый сбор данных о серверах (поиск игроков по серверам)" IsChecked="{Binding Settings.CrawlerEnabled}" FontWeight="SemiBold" Margin="0,18,0,0"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="22,0,0,0"
+                       Text="Рекомендуется. Приложение в фоне изредка опрашивает уже известные ему серверы и запоминает, кто на них бывает: так работает поиск игрока по серверам и история посещений. Выключено — поиск игрока по серверам не обновляется."/>
+
+            <Expander Header="Расширенные параметры" Margin="0,18,0,0" Foreground="{StaticResource Text}">
+                <StackPanel Margin="4,8,0,0">
+                    <TextBlock Text="Не чаще одного опроса сервера в, секунд (не менее 60)" Style="{StaticResource Muted}"/>
+                    <TextBox Text="{Binding Settings.CrawlerPollSeconds, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+                    <TextBlock Text="Серверов за один цикл (1–200)" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+                    <TextBox Text="{Binding Settings.CrawlerMaxServersPerCycle, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+                    <TextBlock Text="Сколько дней хранить историю посещений (не менее 7)" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+                    <TextBox Text="{Binding Settings.PresenceRetentionDays, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+                    <TextBlock Text="Сколько ждать ответа на запрос, секунд" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+                    <TextBox Text="{Binding Settings.RequestTimeoutSeconds, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Эти значения защищают серверы от лишних запросов. Менять их обычно не нужно."/>
+                </StackPanel>
+            </Expander>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <!-- Наблюдение -->
+    <DataTemplate DataType="{x:Type vm:WatchingPage}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="700" HorizontalAlignment="Left">
+            <TextBlock Text="Наблюдение за игроками" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"
+                       Text="Как часто и насколько осторожно приложение проверяет игроков из вкладки «Наблюдение». Сам список игроков и их добавление — на этой вкладке."/>
+
+            <CheckBox Content="Опрашивать Steam (статусы игроков)" IsChecked="{Binding Settings.SteamMonitoringEnabled}" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="22,0,0,0"
+                       Text="Рекомендуется и требует ключа Steam Web API. Даёт статусы «В сети», «Другой сервер», «На сервере» и аватарки. Выключено — эти статусы не обновляются, останется только присутствие на сервере по списку игроков."/>
+            <TextBlock Text="Как часто проверять присутствие игроков на сервере, секунд (не менее 30)" Style="{StaticResource Muted}" Margin="0,12,0,0"/>
+            <TextBox Text="{Binding Settings.WatchPollSeconds, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+            <TextBlock Text="Как часто спрашивать Steam, секунд" Style="{StaticResource Muted}" Margin="0,10,0,0"/>
+            <TextBox Text="{Binding Settings.SteamPollSeconds, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+
+            <Expander Header="Расширенные параметры" Margin="0,18,0,0" Foreground="{StaticResource Text}">
+                <StackPanel Margin="4,8,0,0">
+                    <TextBlock Text="Сколько проверок подряд игрок должен отсутствовать, чтобы «выход» считался подтверждённым" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
+                    <TextBox Text="{Binding Settings.AbsenceConfirmations, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Больше — меньше ложных выходов из-за неполного списка игроков, но позже приходит уведомление. Ошибки связи выходом не считаются никогда."/>
+                    <CheckBox Content="Засчитывать отсутствие по данным без времени" IsChecked="{Binding Settings.AllowUntimestampedAbsence}" Margin="0,10,0,0"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="22,0,0,0" Text="Если сервер не сообщает время игроков, всё равно считать проверки отсутствия."/>
+                    <TextBlock Text="Не чаще одного уведомления одного типа об игроке, секунд" Style="{StaticResource Muted}" Margin="0,10,0,0"/>
+                    <TextBox Text="{Binding Settings.NotifyMinIntervalSeconds, UpdateSourceTrigger=LostFocus}" Width="120" HorizontalAlignment="Left"/>
+                    <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Относится к общим уведомлениям; события входа и выхода из наблюдения доставляются через очередь и этим ограничением не отбрасываются."/>
+                </StackPanel>
+            </Expander>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <!-- Уведомления -->
+    <DataTemplate DataType="{x:Type vm:NotificationsPage}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,0,24">
+            <ContentControl Content="{Binding Channels}"/>
+            <StackPanel Margin="24,0,24,0" MaxWidth="700" HorizontalAlignment="Left">
+                <!-- Блок настройки Telegram и Discord временно убран из интерфейса. Каналы (TelegramChannel, DiscordChannel), поля настроек, токены и вебхуки НЕ удалены и не изменены:
+                     SettingsViewModel по-прежнему хранит и сохраняет их значения (Settings.TelegramEnabled, TelegramTokenInput, TelegramChatId, DiscordEnabled, DiscordWebhookInput, TestTelegramCommand, TestDiscordCommand). -->
+                <TextBlock Text="Журнал доставки уведомлений о входе и выходе игроков" FontWeight="SemiBold" FontSize="15" Margin="0,22,0,2"/>
+                <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                           Text="Для каждого события видно, куда оно отправлено: «отправлено», «ожидает повторной попытки», «канал недоступен» (например, нет соединения Rust+ или Overlay выключен) или «ошибка». Событие не теряется: приложение повторяет отправку до 30 минут и не отправляет дважды то, что уже доставлено."/>
+                <Button Content="Обновить журнал" Command="{Binding Journal.RefreshCommand}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                <TextBlock Text="{Binding Journal.Status}" Style="{StaticResource Muted}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding Journal.Lines}" Margin="0,6,0,0">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6"/></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <!-- Данные и резервные копии -->
+    <DataTemplate DataType="{x:Type vm:DataPage}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="700" HorizontalAlignment="Left">
+            <TextBlock Text="Данные и резервные копии" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"
+                       Text="Ваши серверы, группы, игроки, таймеры и настройки хранятся на этом компьютере в папке данных приложения и не теряются при обновлении. Перед переустановкой Windows или переносом на другой компьютер сделайте экспорт или резервную копию."/>
+            <TextBlock Text="Экспорт и импорт" FontWeight="SemiBold" FontSize="15"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Файл JSON с серверами, группами и игроками — удобно переносить между компьютерами. Ключи API, токены и вебхуки в файл не включаются."/>
+            <CheckBox Content="Включать историю событий в экспорт" IsChecked="{Binding Settings.ExportActivity}" Margin="0,6,0,0"/>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <Button Content="Экспорт" Command="{Binding Settings.ExportDataCommand}"/>
+                <Button Content="Импорт" Command="{Binding Settings.ImportDataCommand}" Background="#3A424B"/>
+            </StackPanel>
+            <TextBlock Text="Резервная копия базы" FontWeight="SemiBold" FontSize="15" Margin="0,20,0,0"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Полная копия базы данных приложения одним файлом (включая историю). Для восстановления замените файл базы в папке данных при закрытом приложении."/>
+            <Button Content="Резервная копия БД" Command="{Binding Settings.BackupDatabaseCommand}" HorizontalAlignment="Left" Margin="0,6,0,0" Background="#3A424B"/>
+            <TextBlock Text="{Binding Settings.Message}" Style="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+        </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <!-- Дополнительно и диагностика -->
+    <DataTemplate DataType="{x:Type vm:AdvancedPage}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="Дополнительно и диагностика" Style="{StaticResource H1}"/>
+            <CheckBox Content="Сворачивать в трей при закрытии окна" IsChecked="{Binding Settings.CloseToTray}" Margin="0,10,0,0" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="22,0,0,0"
+                       Text="Включено — крестик скрывает окно, а приложение продолжает работать в фоне (таймеры, наблюдение, уведомления). Выключено — крестик закрывает приложение."/>
+            <TextBlock Text="Диагностика источников" FontWeight="SemiBold" FontSize="15" Margin="0,22,0,2"/>
+            <TextBlock Style="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                       Text="Последние обращения приложения к Steam и серверам и их результат. Пригодится, если что-то не работает: по сообщению видно, какой источник не ответил."/>
+            <Button Content="Обновить" Command="{Binding Settings.RefreshDiagnosticsCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+            <ItemsControl ItemsSource="{Binding Settings.Diagnostics}" Margin="0,8,0,0"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Style="{StaticResource Muted}" FontSize="12"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            <TextBlock Text="Что означают термины" FontWeight="SemiBold" FontSize="15" Margin="0,22,0,2"/>
+            <TextBlock TextWrapping="Wrap" FontSize="12" Style="{StaticResource Muted}">
+                <Run Text="Steam Query (A2S) — стандартный запрос к игровому серверу: сколько игроков и кто они. "/>
+                <LineBreak/><Run Text="Steam Web API — официальный сервис Steam: профиль, аватар, часы, текущий сервер игрока (нужен бесплатный ключ). "/>
+                <LineBreak/><Run Text="Rust+ — официальное сопряжение с игрой: команда, устройства, Team Chat. "/>
+                <LineBreak/><Run Text="DPAPI — защита Windows, которой зашифрованы ваши ключи на этом компьютере."/>
+            </TextBlock>
         </StackPanel></ScrollViewer>
     </DataTemplate>
     <!-- Наблюдение -->
@@ -519,11 +937,9 @@
             <ItemsControl ItemsSource="{Binding Items}"><ItemsControl.ItemTemplate><DataTemplate>
                 <Border Style="{StaticResource CardBorder}"><StackPanel>
                     <DockPanel>
-                        <Border DockPanel.Dock="Left" Width="36" Height="36" Margin="0,0,10,0" VerticalAlignment="Center"
-                                Background="{StaticResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" ToolTip="{Binding SteamText}">
-                            <Image Source="{Binding AvatarUrl, Converter={StaticResource AvatarConv}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                        </Border>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
+                        <!-- круглый аватар: кольцо цвета статуса и бейдж с текстом над ним (синий — «В сети», жёлтый — «Другой сервер», зелёный — «На сервере») -->
+                        <app:PlayerAvatar DockPanel.Dock="Left" Margin="0,0,12,0" VerticalAlignment="Top"
+                                          AvatarUrl="{Binding AvatarUrl}" BadgeText="{Binding BadgeText}" BadgeColor="{Binding BadgeColor}" ToolTip="{Binding BadgeTip}"/>
                         <StackPanel DockPanel.Dock="Right" Margin="0,0,12,0">
                             <ToggleButton x:Name="NotifyBtn" Style="{StaticResource TextToggle}" Content="{Binding NotifySummary}" IsChecked="{Binding NotifyOpen, Mode=TwoWay}" Padding="8,2" FontSize="12" ToolTip="Уведомления об этом игроке: вход и выход"/>
                             <Popup IsOpen="{Binding NotifyOpen, Mode=TwoWay}" PlacementTarget="{Binding ElementName=NotifyBtn}" Placement="Bottom" StaysOpen="False">
@@ -532,16 +948,80 @@
                                         <TextBlock Text="Уведомлять об этом игроке" FontWeight="SemiBold" Margin="0,0,0,6"/>
                                         <CheckBox Content="Вход на сервер" IsChecked="{Binding NotifyJoin, Mode=TwoWay}"/>
                                         <CheckBox Content="Выход с сервера" IsChecked="{Binding NotifyLeave, Mode=TwoWay}" Margin="0,4,0,0"/>
-                                        <TextBlock Text="Куда приходят: настройки «Уведомления» и «Игровые уведомления» (Overlay, Team Chat, Telegram, Discord)." Style="{StaticResource Muted}" FontSize="11" MaxWidth="260" Margin="0,8,0,0"/>
+                                        <TextBlock Text="Куда приходят: настройки «Уведомления» и «Игровые уведомления» (Overlay, Team Chat, Windows)." Style="{StaticResource Muted}" FontSize="11" MaxWidth="260" Margin="0,8,0,0"/>
                                     </StackPanel>
                                 </Border>
                             </Popup>
                         </StackPanel>
-                        <TextBlock FontSize="15" FontWeight="SemiBold"><Run Text="■ " Foreground="{Binding IndicatorColor}" ToolTip="{Binding IndicatorTip}"/><Run Text="■ " Foreground="{Binding Color}"/><Run Text="{Binding Name, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding GroupName, Mode=OneWay}" Foreground="{StaticResource MutedBrush}"/></TextBlock>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="15" FontWeight="SemiBold"><Run Text="■ " Foreground="{Binding Color}" ToolTip="Цвет игрока/группы"/><Run Text="{Binding Name, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding GroupName, Mode=OneWay}" Foreground="{StaticResource MutedBrush}"/></TextBlock>
+                            <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="12"/>
+                            <TextBlock Text="{Binding SteamText}" Style="{StaticResource Muted}"/>
+                        </StackPanel>
                     </DockPanel>
-                    <TextBlock Text="{Binding SteamText}" Style="{StaticResource Muted}"/>
-                    <TextBlock Text="{Binding IdentityText}" Style="{StaticResource Muted}" FontSize="12" ToolTip="{Binding IndicatorTip}"/>
+                    <TextBlock Text="{Binding IdentityText}" Style="{StaticResource Muted}" FontSize="12" ToolTip="{Binding IndicatorTip}" Margin="0,4,0,0"/>
                     <TextBlock Text="{Binding DetailsText}" Style="{StaticResource Muted}" FontSize="12"/>
+                    <Button Content="{Binding DetailsButtonText}" Command="{Binding ToggleDetailsCommand}" HorizontalAlignment="Left" Padding="10,3" FontSize="12" Margin="0,8,0,0"/>
+                    <!-- Подробности раскрываются прямо в карточке (без окон и переходов): плавное расширение вниз, повторное нажатие сворачивает -->
+                    <Border ClipToBounds="True" Background="{StaticResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" Margin="0,6,0,0">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="MaxHeight" Value="0"/>
+                                <Setter Property="Opacity" Value="0"/>
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                        <DataTrigger.EnterActions>
+                                            <BeginStoryboard>
+                                                <Storyboard>
+                                                    <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility" Duration="0:0:0">
+                                                        <DiscreteObjectKeyFrame KeyTime="0:0:0" Value="{x:Static Visibility.Visible}"/>
+                                                    </ObjectAnimationUsingKeyFrames>
+                                                    <DoubleAnimation Storyboard.TargetProperty="MaxHeight" To="800" Duration="0:0:0.3">
+                                                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.25"/>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </DataTrigger.EnterActions>
+                                        <DataTrigger.ExitActions>
+                                            <BeginStoryboard>
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="MaxHeight" To="0" Duration="0:0:0.22">
+                                                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseIn"/></DoubleAnimation.EasingFunction>
+                                                    </DoubleAnimation>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
+                                                    <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility" Duration="0:0:0.22">
+                                                        <DiscreteObjectKeyFrame KeyTime="0:0:0.22" Value="{x:Static Visibility.Collapsed}"/>
+                                                    </ObjectAnimationUsingKeyFrames>
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </DataTrigger.ExitActions>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel Margin="12,10">
+                            <TextBlock Text="Текущий сервер" FontWeight="SemiBold" FontSize="12"/>
+                            <TextBlock Text="{Binding CurrentServerText}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding CurrentServerDetail}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <TextBlock Text="Загружаю данные Steam…" Style="{StaticResource Muted}" Visibility="{Binding DetailsLoading, Converter={StaticResource BoolVis}}"/>
+                            <TextBlock Text="{Binding DetailsMessage}" Foreground="{StaticResource Accent}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6"
+                                       Visibility="{Binding HasDetailsMessage, Converter={StaticResource BoolVis}}"/>
+                            <ItemsControl ItemsSource="{Binding DetailLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,1">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="210"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource Muted}" FontSize="12"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="Обновить" Command="{Binding ReloadDetailsCommand}" HorizontalAlignment="Left" Padding="8,2" FontSize="11" Margin="0,8,0,0" Background="#3A424B"/>
+                        </StackPanel>
+                    </Border>
                     <WrapPanel Margin="0,6,0,0">
                         <TextBox Width="190" Text="{Binding SteamInput, UpdateSourceTrigger=PropertyChanged}" ToolTip="SteamID64 игрока: ручная связь с ником (уровень «подтверждено пользователем»)"/>
                         <Button Content="Связать SteamID64" Command="{Binding LinkSteamCommand}"/>
@@ -733,7 +1213,8 @@
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <CheckBox Content="Оверлей" IsChecked="{Binding Overlay}" Margin="8,0"/>
                         <CheckBox Content="Windows" IsChecked="{Binding System}" Margin="8,0"/>
-                        <CheckBox Content="Telegram/Discord" IsChecked="{Binding External}" Margin="8,0" Visibility="{Binding Info.HasExternal, Converter={StaticResource BoolVis}}"/>
+                        <!-- Переключатель Telegram/Discord временно скрыт из интерфейса (привязка и сохранённые значения External сохранены) -->
+                        <CheckBox Content="Telegram/Discord" IsChecked="{Binding External}" Margin="8,0" Visibility="Collapsed"/>
                     </StackPanel>
                     <StackPanel><TextBlock Text="{Binding Info.Title}" TextWrapping="Wrap" FontWeight="SemiBold"/><TextBlock Text="{Binding Info.Section}" Style="{StaticResource Eyebrow}" FontSize="9" Margin="0,3,0,0"/></StackPanel>
                 </DockPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>

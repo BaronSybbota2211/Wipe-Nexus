@@ -79,6 +79,12 @@ public interface ISteamStatusSource
     }
     Task<SourceResult<int>> GetRustPlaytimeMinutesAsync(string steamId, CancellationToken ct) =>
         Task.FromResult(SourceResult<int>.Fail(SourceState.NotConfigured, "Время в игре недоступно."));
+    /// <summary>Подробное время в Rust: всего, за 14 дней и последний запуск (если Steam их сообщил). По умолчанию — только общее время из <see cref="GetRustPlaytimeMinutesAsync"/>.</summary>
+    async Task<SourceResult<RustPlaytime>> GetRustPlaytimeAsync(string steamId, CancellationToken ct)
+    {
+        var r = await GetRustPlaytimeMinutesAsync(steamId, ct);
+        return r.IsOk ? SourceResult<RustPlaytime>.Ok(new RustPlaytime(r.Value, null, null)) : SourceResult<RustPlaytime>.Fail(r.State, r.Message);
+    }
     Task<SourceResult<SteamPlayerStatus>> ResolveAsync(string input, CancellationToken ct) =>
         Task.FromResult(SourceResult<SteamPlayerStatus>.Fail(SourceState.NotConfigured, "Поиск по профилю недоступен."));
 }
@@ -240,6 +246,14 @@ public sealed class SteamClient : ISteamStatusSource
         return SourceResult<IReadOnlyList<SteamPlayerStatus>>.Ok(all);
     }
 
+
+    private static (DateTimeOffset? LastLogoff, DateTimeOffset? Created, string? Country) Extras(JsonElement p)
+    {
+        DateTimeOffset? Ts(string n) => p.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var u) && u > 0 ? DateTimeOffset.FromUnixTimeSeconds(u) : null;
+        var c = p.TryGetProperty("loccountrycode", out var cv) && cv.ValueKind == JsonValueKind.String ? cv.GetString() : null;
+        return (Ts("lastlogoff"), Ts("timecreated"), string.IsNullOrWhiteSpace(c) ? null : c);
+    }
+
     public static IReadOnlyList<SteamPlayerStatus> ParseMany(string json)
     {
         var res = new List<SteamPlayerStatus>();
@@ -251,7 +265,8 @@ public sealed class SteamClient : ISteamStatusSource
             int Int(string n) => p.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
             var id = Str("steamid"); if (id is null) continue;
             var gameId = Str("gameid");
-            res.Add(new SteamPlayerStatus(id, Str("personaname"), Int("personastate"), Int("communityvisibilitystate") == 3, gameId is null ? null : gameId == RustAppId, Str("gameserverip"), DateTimeOffset.UtcNow, SteamAvatars.Pick(Str("avatarfull"), Str("avatarmedium"), Str("avatar"))));
+            var ex = Extras(p);
+            res.Add(new SteamPlayerStatus(id, Str("personaname"), Int("personastate"), Int("communityvisibilitystate") == 3, gameId is null ? null : gameId == RustAppId, Str("gameserverip"), DateTimeOffset.UtcNow, SteamAvatars.Pick(Str("avatarfull"), Str("avatarmedium"), Str("avatar")), LastLogoffUtc: ex.LastLogoff, AccountCreatedUtc: ex.Created, CountryCode: ex.Country));
         }
         return res;
     }
@@ -286,11 +301,43 @@ public sealed class SteamClient : ISteamStatusSource
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return SourceResult<int>.Fail(SourceState.Error, "Не удалось разобрать ответ Steam."); }
     }
 
+    /// <summary>Разбор GetOwnedGames по Rust: всего, за 14 дней (playtime_2weeks; Steam не передаёт поле, если за две недели игры не было) и последний запуск (rtime_last_played).</summary>
+    public static SourceResult<RustPlaytime> ParsePlaytimeDetails(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("response", out var r) || !r.TryGetProperty("games", out var games) || games.ValueKind != JsonValueKind.Array)
+                return SourceResult<RustPlaytime>.Fail(SourceState.NoData, "Steam не отдал время в игре: игрок скрыл сведения об играх (настройки приватности) или Rust нет в библиотеке.");
+            foreach (var g in games.EnumerateArray())
+            {
+                if (!g.TryGetProperty("appid", out var a) || a.GetInt32() != int.Parse(RustAppId) || !g.TryGetProperty("playtime_forever", out var total)) continue;
+                int? two = g.TryGetProperty("playtime_2weeks", out var tw) && tw.ValueKind == JsonValueKind.Number ? tw.GetInt32() : 0;
+                DateTimeOffset? last = g.TryGetProperty("rtime_last_played", out var lp) && lp.ValueKind == JsonValueKind.Number && lp.TryGetInt64(out var u) && u > 0 ? DateTimeOffset.FromUnixTimeSeconds(u) : null;
+                return SourceResult<RustPlaytime>.Ok(new RustPlaytime(total.GetInt32(), two, last));
+            }
+            return SourceResult<RustPlaytime>.Fail(SourceState.NoData, "В ответе Steam нет данных по Rust.");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { return SourceResult<RustPlaytime>.Fail(SourceState.Error, "Не удалось разобрать ответ Steam."); }
+    }
+
+    public async Task<SourceResult<RustPlaytime>> GetRustPlaytimeAsync(string steamId, CancellationToken ct)
+    {
+        var raw = await FetchOwnedGamesAsync(steamId, ct);
+        return raw.IsOk && raw.Value is not null ? ParsePlaytimeDetails(raw.Value) : SourceResult<RustPlaytime>.Fail(raw.State, raw.Message);
+    }
+
     public async Task<SourceResult<int>> GetRustPlaytimeMinutesAsync(string steamId, CancellationToken ct)
     {
-        if (!IsValidSteamId64(steamId)) return SourceResult<int>.Fail(SourceState.Error, "Некорректный SteamID64.");
+        var raw = await FetchOwnedGamesAsync(steamId, ct);
+        return raw.IsOk && raw.Value is not null ? ParsePlaytime(raw.Value) : SourceResult<int>.Fail(raw.State, raw.Message);
+    }
+
+    private async Task<SourceResult<string>> FetchOwnedGamesAsync(string steamId, CancellationToken ct)
+    {
+        if (!IsValidSteamId64(steamId)) return SourceResult<string>.Fail(SourceState.Error, "Некорректный SteamID64.");
         var key = _secrets.Get(SecretNames.SteamApiKey);
-        if (string.IsNullOrWhiteSpace(key)) return SourceResult<int>.Fail(SourceState.NotConfigured, "Ключ Steam Web API не задан (Настройки).");
+        if (string.IsNullOrWhiteSpace(key)) return SourceResult<string>.Fail(SourceState.NotConfigured, "Ключ Steam Web API не задан (Настройки).");
         var s = _settings.Current;
         await _limiter.WaitAsync("steam", TimeSpan.FromMilliseconds(s.SteamMinIntervalMs), ct);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -300,13 +347,13 @@ public sealed class SteamClient : ISteamStatusSource
         {
             using var resp = await _http.GetAsync(url, cts.Token);
             if (resp.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-                return SourceResult<int>.Fail(SourceState.AccessDenied, "Steam отклонил ключ API или скрыл данные профиля.");
-            if ((int)resp.StatusCode == 429) return SourceResult<int>.Fail(SourceState.RateLimited, "Превышен лимит запросов Steam. Попробуйте позже.");
-            if (!resp.IsSuccessStatusCode) return SourceResult<int>.Fail(SourceState.Error, $"Steam вернул ошибку HTTP {(int)resp.StatusCode}.");
-            return ParsePlaytime(await resp.Content.ReadAsStringAsync(cts.Token));
+                return SourceResult<string>.Fail(SourceState.AccessDenied, "Steam отклонил ключ API или скрыл данные профиля.");
+            if ((int)resp.StatusCode == 429) return SourceResult<string>.Fail(SourceState.RateLimited, "Превышен лимит запросов Steam. Попробуйте позже.");
+            if (!resp.IsSuccessStatusCode) return SourceResult<string>.Fail(SourceState.Error, $"Steam вернул ошибку HTTP {(int)resp.StatusCode}.");
+            return SourceResult<string>.Ok(await resp.Content.ReadAsStringAsync(cts.Token));
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return SourceResult<int>.Fail(SourceState.NoResponse, "Steam не ответил вовремя."); }
-        catch (HttpRequestException) { return SourceResult<int>.Fail(SourceState.NoResponse, "Сетевая ошибка при обращении к Steam."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return SourceResult<string>.Fail(SourceState.NoResponse, "Steam не ответил вовремя."); }
+        catch (HttpRequestException) { return SourceResult<string>.Fail(SourceState.NoResponse, "Сетевая ошибка при обращении к Steam."); }
     }
 
     public async Task<SourceResult<SteamPlayerStatus>> ResolveAsync(string input, CancellationToken ct)
@@ -354,13 +401,14 @@ public sealed class SteamClient : ISteamStatusSource
             string? Str(string n) => p.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             int Int(string n) => p.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
 
+            var ex = Extras(p);
             var isPublic = Int("communityvisibilitystate") == 3;
             var gameId = Str("gameid");
             // Отсутствие gameid НЕ доказывает, что игрок не в игре (детали игры могут быть скрыты) — поэтому null, а не false.
             bool? inRust = gameId is null ? null : gameId == RustAppId;
             return SourceResult<SteamPlayerStatus>.Ok(new SteamPlayerStatus(
                 steamId, Str("personaname"), Int("personastate"), isPublic, inRust, Str("gameserverip"), DateTimeOffset.UtcNow,
-                SteamAvatars.Pick(Str("avatarfull"), Str("avatarmedium"), Str("avatar"))));
+                SteamAvatars.Pick(Str("avatarfull"), Str("avatarmedium"), Str("avatar")), LastLogoffUtc: ex.LastLogoff, AccountCreatedUtc: ex.Created, CountryCode: ex.Country));
         }
         catch (JsonException)
         {

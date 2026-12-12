@@ -88,6 +88,10 @@ public sealed class DiscordChannel : INotificationChannel
     }
 }
 
+public enum DispatchOutcome { NotRequested, Sent, Failed }
+public sealed record DispatchChannelResult(string Channel, SourceState State, DispatchOutcome Outcome, string Message);
+public sealed record DispatchResult(IReadOnlyList<DispatchChannelResult> Channels, bool? ExternalAllowed);
+
 /// <summary>Рассылает событие по включённым каналам. Windows-уведомление идёт через общий INotifier. Ограничивает частоту по ключу.</summary>
 public sealed class NotificationDispatcher
 {
@@ -121,6 +125,49 @@ public sealed class NotificationDispatcher
                 if (r.IsOk) delivered++;
             }
         return delivered;
+    }
+
+    /// <summary>Идентификатор «встроенного» канала: плашка Overlay/Windows-уведомление по переключателям события «Уведомления».</summary>
+    public const string EventToastChannel = "event-toast";
+
+    /// <summary>
+    /// Рассылка с результатом по каждому каналу — для очереди доставки. Уже доставленные каналы (<paramref name="done"/>) повторно не вызываются,
+    /// ошибка одного внешнего канала не мешает остальным. Частотное ограничение здесь не применяется: событие уже защищено уникальным ключом в очереди.
+    /// <paramref name="externalAllowed"/> — разрешение внешних каналов, определённое при первой попытке (null — ещё не определено).
+    /// </summary>
+    public async Task<DispatchResult> DispatchDetailedAsync(NotificationMessage m, IReadOnlySet<string> done, bool? externalAllowed, CancellationToken ct)
+    {
+        var s = _settings.Current;
+        var items = new List<DispatchChannelResult>();
+        if (!done.Contains(EventToastChannel))
+        {
+            try
+            {
+                var eventId = m.Kind == NotifyKind.Join ? NotifyEventIds.WatchJoin : NotifyEventIds.WatchExit;
+                var choice = _events.Raise(eventId, m.ThrottleKey, m.Title, m.Text);
+                externalAllowed = choice.External;
+                if (choice.Any) items.Add(new DispatchChannelResult(EventToastChannel, SourceState.Ok, DispatchOutcome.Sent, "показано"));
+                else items.Add(new DispatchChannelResult(EventToastChannel, SourceState.Ok, DispatchOutcome.NotRequested, "выключено в «Уведомления»"));
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { items.Add(new DispatchChannelResult(EventToastChannel, SourceState.Error, DispatchOutcome.Failed, "ошибка показа: " + ex.Message)); }
+        }
+        if (externalAllowed == true)
+            foreach (var c in _channels)
+            {
+                var name = c.Name.ToLowerInvariant();
+                if (done.Contains(name) || !c.IsEnabled(s, m.Kind)) continue;
+                try
+                {
+                    var r = await c.SendAsync(m.Title, m.Text, ct);
+                    _diag?.Record(c.Name, r.State, r.Message);
+                    items.Add(new DispatchChannelResult(name, r.State, r.IsOk ? DispatchOutcome.Sent : DispatchOutcome.Failed, r.IsOk ? "отправлено" : r.Message));
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { items.Add(new DispatchChannelResult(name, SourceState.NoResponse, DispatchOutcome.Failed, c.Name + ": нет ответа.")); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { items.Add(new DispatchChannelResult(name, SourceState.Error, DispatchOutcome.Failed, c.Name + ": " + ex.Message)); }
+            }
+        return new DispatchResult(items, externalAllowed);
     }
 
     public async Task<SourceResult<bool>> SendTestAsync(INotificationChannel channel, CancellationToken ct) =>

@@ -17,9 +17,15 @@ namespace RustCompanion.App.ViewModels;
 public sealed partial class WatchItemViewModel : ObservableObject
 {
     private readonly WatchViewModel _parent;
-    public WatchEntry Entry { get; }
-    private readonly bool _init;
+    public WatchEntry Entry { get; private set; }
+    private bool _init;
     public WatchItemViewModel(WatchEntry e, WatchViewModel p) { Entry = e; _parent = p; _init = true; NotifyJoin = e.NotifyJoin; NotifyLeave = e.NotifyLeave; _init = false; }
+    /// <summary>Карточки переиспользуются между обновлениями (раскрытое состояние, введённый текст и анимации не сбрасываются); запись игрока обновляется на месте.</summary>
+    public void UpdateEntry(WatchEntry e)
+    {
+        Entry = e; _init = true; NotifyJoin = e.NotifyJoin; NotifyLeave = e.NotifyLeave; _init = false;
+        OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(SteamText));
+    }
     // кнопка «Уведомления»: вход и выход этого игрока (сохраняются сразу)
     [ObservableProperty] private bool _notifyJoin;
     [ObservableProperty] private bool _notifyLeave;
@@ -28,6 +34,40 @@ public sealed partial class WatchItemViewModel : ObservableObject
     partial void OnNotifyJoinChanged(bool value) { OnPropertyChanged(nameof(NotifySummary)); if (!_init) _ = _parent.SaveNotifyAsync(this); }
     partial void OnNotifyLeaveChanged(bool value) { OnPropertyChanged(nameof(NotifySummary)); if (!_init) _ = _parent.SaveNotifyAsync(this); }
     public string Name => Entry.Name;
+    // ---- статус над аватаром (цвет всегда с текстом) и «текущий сервер» ----
+    private RustCompanion.Core.Watch.LiveStatus? _lastLive; private PlayerIndicatorInfo? _lastInd;
+    [ObservableProperty] private string _badgeText = "Нет данных";
+    [ObservableProperty] private string _badgeColor = "#8A94A0";
+    [ObservableProperty] private string _badgeTip = "";
+    [ObservableProperty] private string _currentServerText = "Текущий сервер неизвестен";
+    [ObservableProperty] private string _currentServerDetail = "Данные Steam ещё не получены.";
+    // ---- раскрывающаяся карточка («Узнать подробнее о игроке») ----
+    [ObservableProperty] private bool _isExpanded;
+    [ObservableProperty] private bool _detailsLoading;
+    [ObservableProperty] private string _detailsMessage = "";
+    public ObservableCollection<DetailLine> DetailLines { get; } = new();
+    public bool HasDetailsMessage => DetailsMessage.Length > 0;
+    public string DetailsButtonText => IsExpanded ? "Скрыть подробности" : "Узнать подробнее о игроке";
+    partial void OnDetailsMessageChanged(string value) => OnPropertyChanged(nameof(HasDetailsMessage));
+    partial void OnIsExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(DetailsButtonText));
+        _parent.RememberExpanded(Entry.Id, value);
+        if (value) _ = _parent.LoadDetailsAsync(this, false);
+    }
+    [RelayCommand] private void ToggleDetails() => IsExpanded = !IsExpanded;
+    [RelayCommand] private Task ReloadDetailsAsync() => _parent.LoadDetailsAsync(this, true);
+
+    private void RecomputeBadge()
+    {
+        var level = _lastInd?.Level ?? Entry.IdentityLevel;
+        var b = WatchBadgeRules.Compute(level, _lastLive, _lastInd?.Presence ?? PresenceStatus.NoData);
+        BadgeText = b.Text; BadgeColor = b.Color; BadgeTip = b.Detail;
+        if (string.IsNullOrEmpty(Entry.SteamId))
+        { CurrentServerText = "Текущий сервер неизвестен"; CurrentServerDetail = "У игрока нет SteamID64: без него Steam не сообщает, где он играет."; return; }
+        var cs = CurrentServerResolver.Resolve(_lastLive, _parent.TrackedServerName(Entry), _parent.KnownServers);
+        CurrentServerText = cs.Text; CurrentServerDetail = cs.Detail;
+    }
     public string SteamText => string.IsNullOrEmpty(Entry.SteamId) ? "SteamID не указан" : "SteamID: " + Entry.SteamId;
     [ObservableProperty] private string _statusText = "Нет данных";
     [ObservableProperty] private string _detailsText = "Проверок ещё не было";
@@ -53,6 +93,7 @@ public sealed partial class WatchItemViewModel : ObservableObject
     {
         if (s is null || string.IsNullOrEmpty(Entry.SteamId)) return;
         if (!string.IsNullOrEmpty(s.AvatarUrl)) AvatarUrl = s.AvatarUrl;
+        _lastLive = s; RecomputeBadge();
         StatusText = s.Text; DetailsText = $"{s.Detail}  Проверено: {s.AtUtc.ToLocalTime():T}";
         IndicatorColor = s.Presence switch
         {
@@ -70,12 +111,14 @@ public sealed partial class WatchItemViewModel : ObservableObject
     {
         IndicatorColor = info.Indicator switch { PlayerIndicator.Present => "#3FB950", PlayerIndicator.Absent => "#E5604D", _ => "#8A94A0" };
         IdentityText = info.Level.Ru(); IndicatorTip = info.Detail;
+        _lastInd = info; RecomputeBadge();
     }
     [RelayCommand] private Task RemoveAsync() => _parent.RemoveAsync(this);
     [RelayCommand] private Task ShowActivityAsync() => _parent.ShowActivityAsync(this);
 }
 
 public sealed record DayBar(string Label, double Hours, double Height);
+public sealed record DetailLine(string Label, string Value);
 public sealed record ServerChoice(long Id, string Name, string SourceKey) { public override string ToString() => Name; }
 
 public sealed partial class WatchViewModel : ObservableObject
@@ -90,6 +133,28 @@ public sealed partial class WatchViewModel : ObservableObject
     private readonly ISteamStatusSource _steamSource; private readonly RustCompanion.Core.Watch.SteamLiveMonitor _live;
     private System.Collections.Generic.IReadOnlyList<WatchGroup> _groups = Array.Empty<WatchGroup>();
     private readonly System.Collections.Generic.List<WatchItemViewModel> _all = new();
+    private readonly System.Collections.Generic.Dictionary<long, WatchItemViewModel> _vmCache = new();
+    private readonly System.Collections.Generic.HashSet<long> _expanded = new();
+    private readonly PlayerDetailsService _details;
+    /// <summary>Известные серверы (для названия сервера, на котором, по данным Steam, играет игрок). Обновляется вместе со списком.</summary>
+    public IReadOnlyList<KnownServer>? KnownServers { get; private set; }
+    public string TrackedServerName(WatchEntry e) => Servers.FirstOrDefault(x => x.Id == e.ServerId)?.Name ?? "отслеживаемый сервер";
+    internal void RememberExpanded(long id, bool expanded) { if (id == 0) return; if (expanded) _expanded.Add(id); else _expanded.Remove(id); }
+
+    public async Task LoadDetailsAsync(WatchItemViewModel item, bool force)
+    {
+        item.DetailsLoading = true; item.DetailsMessage = "";
+        try
+        {
+            var d = await _details.LoadAsync(item.Entry.SteamId, force, CancellationToken.None);
+            item.DetailLines.Clear();
+            item.DetailsMessage = d.State == DetailsState.Ok ? "" : d.Message;
+            if (d.State is DetailsState.Ok or DetailsState.NoStats)
+                foreach (var (label, value) in PlayerDetailsText.Lines(d, _clock.UtcNow)) item.DetailLines.Add(new DetailLine(label, value));
+        }
+        catch (Exception ex) { item.DetailLines.Clear(); item.DetailsMessage = "Не удалось загрузить данные: " + ex.Message; }
+        finally { item.DetailsLoading = false; }
+    }
 
     public ObservableCollection<ServerChoice> Servers { get; } = new();
     public ObservableCollection<FoundServer> ServerResults { get; } = new();
@@ -128,8 +193,8 @@ public sealed partial class WatchViewModel : ObservableObject
     /// <summary>Запрос подтверждения перед удалением сервера (в приложении — окно Да/Нет). Если не задан, удаляется без вопроса.</summary>
     public Func<string, bool>? ConfirmRemoveServer { get; set; }
 
-    public WatchViewModel(WatchRepository repo, IServerQuerySource source, MonitoringService mon, ISettingsProvider settings, IClock clock, DiagnosticsService diag, PlayerDirectoryRepository dir, ISteamStatusSource steamSource, RustCompanion.Core.Watch.SteamLiveMonitor live)
-    { _live = live; _live.Updated += OnLiveUpdated; _steamSource = steamSource; _dir = dir; _repo = repo; _source = source; _mon = mon; _settings = settings; _clock = clock; _diag = diag; _mon.CycleCompleted += () => _ = RefreshAsync(); }
+    public WatchViewModel(WatchRepository repo, IServerQuerySource source, MonitoringService mon, ISettingsProvider settings, IClock clock, DiagnosticsService diag, PlayerDirectoryRepository dir, ISteamStatusSource steamSource, RustCompanion.Core.Watch.SteamLiveMonitor live, PlayerDetailsService details)
+    { _details = details; _live = live; _live.Updated += OnLiveUpdated; _steamSource = steamSource; _dir = dir; _repo = repo; _source = source; _mon = mon; _settings = settings; _clock = clock; _diag = diag; _mon.CycleCompleted += () => _ = RefreshAsync(); }
 
     partial void OnSelectedServerChanged(ServerChoice? value)
     {
@@ -285,11 +350,15 @@ public sealed partial class WatchViewModel : ObservableObject
         _groups = await _repo.ListGroupsAsync();
         Groups.Clear(); foreach (var g in _groups) Groups.Add(g);
         _all.Clear();
+        try { KnownServers = await _dir.ListKnownServersAsync(); } catch (Exception) { /* названия серверов необязательны */ }
+        var seen = new System.Collections.Generic.HashSet<long>();
         if (SelectedServer is not null)
         {
             foreach (var w in await _repo.ListWatchAsync(SelectedServer.Id))
             {
-                var vm = new WatchItemViewModel(w, this);
+                seen.Add(w.Id);
+                if (_vmCache.TryGetValue(w.Id, out var vm)) vm.UpdateEntry(w);
+                else { vm = new WatchItemViewModel(w, this); _vmCache[w.Id] = vm; if (_expanded.Contains(w.Id)) vm.IsExpanded = true; }
                 var st = await _repo.GetStateAsync(w.Id);
                 vm.Status = st.Status;
                 vm.StatusText = st.Status.Ru();
@@ -309,6 +378,7 @@ public sealed partial class WatchViewModel : ObservableObject
                 RecentEvents.Add($"{e.AtUtc.ToLocalTime():g} — {names[e.WatchId]}: {(e.Kind == "exit_confirmed" ? "выход подтверждён" : "вход подтверждён")}");
         }
         else RecentEvents.Clear();
+        foreach (var gone in _vmCache.Keys.Where(k => !seen.Contains(k)).ToList()) _vmCache.Remove(gone);
         ApplyFilter();
         var online = _all.Count(i => i.Status == PresenceStatus.OnServer);
         Summary = $"Отслеживается игроков: {_all.Count} (это не все игроки сервера) • Подтверждённо на сервере: {online}\n" +
@@ -323,12 +393,18 @@ public sealed partial class WatchViewModel : ObservableObject
 
     private void ApplyFilter()
     {
-        Items.Clear();
-        foreach (var i in _all.Where(i =>
+        var desired = _all.Where(i =>
             (string.IsNullOrWhiteSpace(FilterText) || i.Name.Contains(FilterText, StringComparison.OrdinalIgnoreCase) || (i.Entry.SteamId ?? "").Contains(FilterText, StringComparison.OrdinalIgnoreCase)
              || i.StatusText.Contains(FilterText, StringComparison.OrdinalIgnoreCase)) &&
-            (FilterGroup is null || i.Entry.GroupId == FilterGroup.Id)))
-            Items.Add(i);
+            (FilterGroup is null || i.Entry.GroupId == FilterGroup.Id)).ToList();
+        // Список обновляется на месте: неизменившиеся карточки не пересоздаются (раскрытая карточка не схлопывается, анимации не запускаются заново).
+        for (var i = Items.Count - 1; i >= 0; i--) if (!desired.Contains(Items[i])) Items.RemoveAt(i);
+        for (var i = 0; i < desired.Count; i++)
+        {
+            if (i < Items.Count && ReferenceEquals(Items[i], desired[i])) continue;
+            var at = Items.IndexOf(desired[i]);
+            if (at >= 0) Items.Move(at, i); else Items.Insert(i, desired[i]);
+        }
     }
 
     [RelayCommand] private void ClearGroupFilter() => FilterGroup = null;

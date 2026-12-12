@@ -41,6 +41,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _closeToTray;
     [ObservableProperty] private bool _serverMonitoringEnabled;
     [ObservableProperty] private bool _steamMonitoringEnabled;
+    // фоновый сбор данных о серверах (поиск игроков) и расширенные параметры — раньше были доступны только в файле настроек
+    [ObservableProperty] private bool _crawlerEnabled;
+    [ObservableProperty] private int _crawlerPollSeconds;
+    [ObservableProperty] private int _crawlerMaxServersPerCycle;
+    [ObservableProperty] private int _presenceRetentionDays;
+    [ObservableProperty] private bool _allowUntimestampedAbsence;
     [ObservableProperty] private string _steamKeyInput = "";
     [ObservableProperty] private string _keyStatus = "";
     [ObservableProperty] private string _rustMapsKeyInput = "";
@@ -59,6 +65,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         CloseToTray = s.CloseToTray;
         ServerMonitoringEnabled = s.ServerMonitoringEnabled; SteamMonitoringEnabled = s.SteamMonitoringEnabled;
         WatchPollSeconds = s.WatchPollSeconds; AbsenceConfirmations = s.AbsenceConfirmations; NotifyMinIntervalSeconds = s.NotifyMinIntervalSeconds;
+        CrawlerEnabled = s.CrawlerEnabled; CrawlerPollSeconds = s.CrawlerPollSeconds; CrawlerMaxServersPerCycle = s.CrawlerMaxServersPerCycle;
+        PresenceRetentionDays = s.PresenceRetentionDays; AllowUntimestampedAbsence = s.AllowUntimestampedAbsence;
         TelegramEnabled = s.TelegramEnabled; TelegramChatId = s.TelegramChatId; DiscordEnabled = s.DiscordEnabled;
         IntegrationStatus = $"Telegram: {(string.IsNullOrEmpty(_secrets.Get(SecretNames.TelegramBotToken)) ? "токен не задан" : "токен сохранён")} • " +
                             $"Discord: {(string.IsNullOrEmpty(_secrets.Get(SecretNames.DiscordWebhookUrl)) ? "вебхук не задан" : "вебхук сохранён")}";
@@ -74,6 +82,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         s.CloseToTray = CloseToTray;
         s.ServerMonitoringEnabled = ServerMonitoringEnabled; s.SteamMonitoringEnabled = SteamMonitoringEnabled;
         s.WatchPollSeconds = WatchPollSeconds; s.AbsenceConfirmations = AbsenceConfirmations; s.NotifyMinIntervalSeconds = NotifyMinIntervalSeconds;
+        s.CrawlerEnabled = CrawlerEnabled; s.CrawlerPollSeconds = CrawlerPollSeconds; s.CrawlerMaxServersPerCycle = CrawlerMaxServersPerCycle;
+        s.PresenceRetentionDays = PresenceRetentionDays; s.AllowUntimestampedAbsence = AllowUntimestampedAbsence;
         s.TelegramEnabled = TelegramEnabled; s.TelegramChatId = TelegramChatId?.Trim() ?? "";
         s.DiscordEnabled = DiscordEnabled;
         var errors = s.Validate();
@@ -81,7 +91,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         await _repo.SaveAsync(s);
         _provider.Update(s);
         if (!string.IsNullOrWhiteSpace(SteamKeyInput)) { _secrets.Set(SecretNames.SteamApiKey, SteamKeyInput.Trim()); SteamKeyInput = ""; }
-        if (!string.IsNullOrWhiteSpace(RustMapsKeyInput)) { _secrets.Set(SecretNames.RustMapsApiKey, RustMapsKeyInput.Trim()); RustMapsKeyInput = ""; }
+        if (!string.IsNullOrWhiteSpace(RustMapsKeyInput)) { _secrets.Set(SecretNames.RustMapsApiKey, RustMapsKeyInput.Trim()); RustMapsKeyInput = ""; RustMapsClient.ResetObservedStatus(); }
         if (!string.IsNullOrWhiteSpace(TelegramTokenInput)) { _secrets.Set(SecretNames.TelegramBotToken, TelegramTokenInput.Trim()); TelegramTokenInput = ""; }
         if (!string.IsNullOrWhiteSpace(DiscordWebhookInput))
         {
@@ -92,11 +102,42 @@ public sealed partial class SettingsViewModel : ObservableObject
         Message = "Сохранено.";
     }
 
+    private AppSettings CloneCurrent() => System.Text.Json.JsonSerializer.Deserialize<AppSettings>(System.Text.Json.JsonSerializer.Serialize(_provider.Current))!;
+
+    /// <summary>Мастер автоматически показан на новой установке: запоминаем «не завершён». SetupWizardSeen НЕ записывается — закрытие окна или приложения мастер «пройденным» не делает.</summary>
+    public async Task MarkWizardPendingAsync()
+    {
+        if (_provider.Current.SetupWizardSeen || _provider.Current.SetupWizardPending) return;
+        var s = CloneCurrent(); SetupWizardLifecycle.AutoOpened(s);
+        await _repo.SaveAsync(s); _provider.Update(s);
+    }
+
+    /// <summary>
+    /// Явное «Завершить» на последнем шаге. Маркер записывается и перечитывается из хранилища; true — только если запись подтверждена.
+    /// При ошибке мастер остаётся незавершённым (сообщение в Message), и при следующем запуске откроется снова.
+    /// </summary>
+    public async Task<bool> CompleteWizardAsync()
+    {
+        try
+        {
+            var s = CloneCurrent(); SetupWizardLifecycle.Finished(s);
+            await _repo.SaveAsync(s);
+            var stored = await _repo.LoadAsync();
+            if (!stored.SetupWizardSeen) { Message = "Не удалось сохранить завершение мастера."; return false; }
+            _provider.Update(stored);
+            return true;
+        }
+        catch (Exception ex) { Message = "Не удалось сохранить завершение мастера: " + ex.Message; return false; }
+    }
+
+    [RelayCommand]
+    private void OpenSteamKeyPage() { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://steamcommunity.com/dev/apikey") { UseShellExecute = true }); } catch (Exception) { } }
+
     [RelayCommand]
     private void OpenRustMapsDashboard() { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(RustMapsClient.DashboardUrl) { UseShellExecute = true }); } catch (Exception) { } }
 
     [RelayCommand]
-    private void DeleteRustMapsKey() { _secrets.Delete(SecretNames.RustMapsApiKey); Reload(); Message = "Ключ RustMaps удалён."; }
+    private void DeleteRustMapsKey() { _secrets.Delete(SecretNames.RustMapsApiKey); RustMapsClient.ResetObservedStatus(); Reload(); Message = "Ключ RustMaps удалён."; }
 
     [RelayCommand]
     private void DeleteKey() { _secrets.Delete(SecretNames.SteamApiKey); Reload(); Message = "Ключ удалён."; }

@@ -57,7 +57,10 @@ public partial class App : Application
 
         try
         {
-            var db = new Database(Path.Combine(dataDir, "companion.db"));
+            var dbPath = Path.Combine(dataDir, "companion.db");
+            // признак «данные уже были» определяется ДО создания базы: по нему мастер настройки отличает новую установку от обновления/переустановки поверх данных
+            var dataExisted = File.Exists(dbPath);
+            var db = new Database(dbPath);
             var recovered = db.Initialize();
 
             var services = new ServiceCollection();
@@ -67,6 +70,7 @@ public partial class App : Application
                 b.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning); // URL запроса Steam содержит ключ — не логируем
             });
             services.AddSingleton(db);
+            services.AddSingleton(new FirstRunInfo(dataExisted));
             services.AddSingleton<IClock, SystemClock>();
             services.AddSingleton<ISettingsProvider, SettingsProvider>();
             services.AddSingleton<ISecretStore>(new DpapiSecretStore(Path.Combine(dataDir, "secrets")));
@@ -92,6 +96,7 @@ public partial class App : Application
             services.AddSingleton<MonitoringService>();
             services.AddSingleton<SteamLiveMonitor>();
             services.AddSingleton<ExportService>();
+            services.AddSingleton(sp => new PlayerDetailsService(sp.GetRequiredService<ISteamStatusSource>(), sp.GetRequiredService<IClock>()));
             services.AddSingleton<WatchViewModel>();
             services.AddSingleton(sp => new TrayService(ShowMainWindow, ExitApp, () => sp.GetRequiredService<OverlayService>().HideAll()));
             services.AddSingleton<INotifier>(sp => sp.GetRequiredService<TrayService>());
@@ -188,6 +193,7 @@ public partial class App : Application
             services.AddSingleton<RustCompanion.Core.OwnServer.OwnServerCleaner>();
             services.AddSingleton<OwnServerViewModel>();
             services.AddSingleton<SettingsViewModel>();
+            services.AddSingleton<SettingsCenterViewModel>();
             services.AddSingleton<MainViewModel>();
             _sp = services.BuildServiceProvider();
 

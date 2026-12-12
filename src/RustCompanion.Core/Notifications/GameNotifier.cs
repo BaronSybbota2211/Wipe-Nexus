@@ -72,7 +72,11 @@ public static class GameNotifyKind
 /// </summary>
 public sealed record GameNotification(string Kind, string ChatText, string OverlayText, long? RustPlusServerId = null, string? ServerHost = null, int? ChannelOverride = null);
 
-public sealed record DeliveryOutcome(bool Attempted, bool Success, string Detail)
+/// <summary>Почему доставка не удалась. Unavailable — канал сейчас недоступен (нет соединения Rust+, соединение с другим сервером): имеет смысл повторить позже.
+/// Disabled — канал выключен пользователем (повтор бесполезен). Error — отправка не удалась (повтор имеет смысл).</summary>
+public enum DeliveryFailure { None, Unavailable, Disabled, Error }
+
+public sealed record DeliveryOutcome(bool Attempted, bool Success, string Detail, DeliveryFailure Failure = DeliveryFailure.None)
 {
     public static readonly DeliveryOutcome NotRequested = new(false, false, "не запрошено");
 }
@@ -148,14 +152,19 @@ public sealed class GameNotifier : IGameNotifier
         var channel = n.ChannelOverride is { } co ? NotifyChannelExt.FromInt(co) : GameNotifyKind.ChannelFor(s, n.Kind);
         var chat = DeliveryOutcome.NotRequested; var overlay = DeliveryOutcome.NotRequested;
 
-        if (channel.WantsChat()) chat = await SendChatAsync(n, ct);
+        if (channel.WantsChat())
+        {
+            try { chat = await SendChatAsync(n, ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { chat = new DeliveryOutcome(true, false, "ошибка отправки: " + ex.Message, DeliveryFailure.Error); }   // исключение не должно обрывать цикл наблюдения
+        }
         if (channel.WantsOverlay())
         {
-            if (!s.OverlayEnabled) overlay = new DeliveryOutcome(true, false, "оверлей выключен в настройках, сообщение не показано");
+            if (!s.OverlayEnabled) overlay = new DeliveryOutcome(true, false, "оверлей выключен в настройках, сообщение не показано", DeliveryFailure.Disabled);
             else
             {
                 try { _overlay.Show(n.Kind, n.OverlayText); overlay = new DeliveryOutcome(true, true, "передано в окно оверлея"); }
-                catch (Exception ex) { overlay = new DeliveryOutcome(true, false, "ошибка показа: " + ex.Message); }
+                catch (Exception ex) { overlay = new DeliveryOutcome(true, false, "ошибка показа: " + ex.Message, DeliveryFailure.Error); }
             }
         }
 
@@ -169,12 +178,19 @@ public sealed class GameNotifier : IGameNotifier
     {
         var srv = _manager.Server;
         if (!_manager.IsConnected || srv is null)
-            return new DeliveryOutcome(true, false, "нет активного соединения Rust+ — сообщение не отправлено");
+            return new DeliveryOutcome(true, false, "нет активного соединения Rust+ — сообщение не отправлено", DeliveryFailure.Unavailable);
         if (n.RustPlusServerId is { } id && srv.Id != id)
-            return new DeliveryOutcome(true, false, $"активное соединение Rust+ относится к другому серверу («{srv.Name}») — сообщение не отправлено");
-        if (n.RustPlusServerId is null && n.ServerHost is { } host && !_sameHost(host, srv.Ip))
-            return new DeliveryOutcome(true, false, $"активное соединение Rust+ — с другим сервером («{srv.Name}»), а событие относится к {host} — сообщение не отправлено");
+            return new DeliveryOutcome(true, false, $"активное соединение Rust+ относится к другому серверу («{srv.Name}») — сообщение не отправлено", DeliveryFailure.Unavailable);
+        if (n.RustPlusServerId is null && n.ServerHost is { } host && !await SameHostAsync(host, srv.Ip, ct))
+            return new DeliveryOutcome(true, false, $"активное соединение Rust+ — с другим сервером («{srv.Name}»), а событие относится к {host} — сообщение не отправлено", DeliveryFailure.Unavailable);
         var r = await _manager.SendMessageAsync(n.ChatText, ct);
-        return r.Ok ? new DeliveryOutcome(true, true, "отправлено в чат команды") : new DeliveryOutcome(true, false, "не отправлено: " + (r.Message ?? r.Code ?? "ошибка Rust+"));
+        return r.Ok ? new DeliveryOutcome(true, true, "отправлено в чат команды") : new DeliveryOutcome(true, false, "не отправлено: " + (r.Message ?? r.Code ?? "ошибка Rust+"), DeliveryFailure.Error);
+    }
+
+    /// <summary>Сопоставление адресов может требовать DNS-запроса: выполняется вне потока мониторинга и с ограничением по времени, иначе зависший DNS остановил бы весь цикл наблюдения.</summary>
+    private async Task<bool> SameHostAsync(string eventHost, string rustPlusIp, CancellationToken ct)
+    {
+        try { return await Task.Run(() => _sameHost(eventHost, rustPlusIp), ct).WaitAsync(TimeSpan.FromSeconds(5), ct); }
+        catch (TimeoutException) { return false; }
     }
 }

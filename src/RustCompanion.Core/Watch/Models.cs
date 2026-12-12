@@ -99,7 +99,9 @@ public static class PresenceMonitor
         if (o.Kind == PresenceKind.Present)
         {
             // «вошёл/вернулся»: после подтверждённого выхода, а также когда игрока уже видели ОТСУТСТВУЮЩИМ (явный ответ источника) и он впервые появился
-            var wasAway = s.Status == PresenceStatus.ExitConfirmed || (s.Status == PresenceStatus.NotDetected && s.LastPresentUtc is null);
+            // Раньше условие смотрело на статус; ошибка проверки между «не обнаружен» и появлением затирала статус (CheckError), и реальный вход терялся.
+            // Счётчик отсутствия ошибкой не сбрасывается, поэтому «уже видели явное отсутствие» определяется по нему.
+            var wasAway = s.Status == PresenceStatus.ExitConfirmed || (s.LastPresentUtc is null && s.AbsenceCount > 0);
             if (s.Status == PresenceStatus.ExitConfirmed) { s.Episode++; }
             s.Status = PresenceStatus.OnServer;
             s.AbsenceCount = 0;

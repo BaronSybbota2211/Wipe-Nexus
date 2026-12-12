@@ -9,7 +9,9 @@ namespace RustCompanion.Core.Watch;
 public enum LivePresence { Unknown, OnServer, OtherServer, InRustServerUnknown, NotInRust, OnlineGameHidden, Hidden, Error }
 
 /// <summary>Текущее состояние наблюдаемого игрока по данным Steam (онлайн-статус профиля и игровой сервер).</summary>
-public sealed record LiveStatus(LivePresence Presence, string Text, string Detail, DateTimeOffset AtUtc, string? AvatarUrl = null);
+/// <param name="ReportedServer">Адрес игрового сервера, как его сообщил Steam (gameserverip), если сообщил.</param>
+/// <param name="SteamOnline">Игрок в сети по данным Steam (статус профиля не «не в сети» либо запущен Rust); null — нет данных Steam.</param>
+public sealed record LiveStatus(LivePresence Presence, string Text, string Detail, DateTimeOffset AtUtc, string? AvatarUrl = null, string? ReportedServer = null, bool? SteamOnline = null);
 
 /// <summary>
 /// Быстрая проверка всех наблюдаемых игрок со SteamID64: один пакетный запрос Steam Web API каждые 3 секунды на всех игроков.
@@ -101,7 +103,7 @@ public sealed class SteamLiveMonitor
                 match = SteamMatch.Evaluate(st, ips, qp, gp);
             }
             var p = Classify(st, match); var (txt, det) = Describe(p, st);
-            _status[w.Id] = new LiveStatus(p, txt, det, now, AvatarFor(w.SteamId));
+            _status[w.Id] = new LiveStatus(p, txt, det, now, AvatarFor(w.SteamId), st?.ReportedServer, st is null ? null : st.PersonaState > 0 || st.InRust == true);
         }
         _diag?.Record("Наблюдение (Steam, 3 с)", SourceState.Ok, $"проверено игроков: {watched.Count}");
         Updated?.Invoke();

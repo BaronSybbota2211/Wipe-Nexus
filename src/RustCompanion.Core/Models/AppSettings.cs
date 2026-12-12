@@ -8,6 +8,11 @@ public sealed class AppSettings
     public int A2sMinIntervalMs { get; set; } = 1000;
     public int SteamMinIntervalMs { get; set; } = 1000;
     public bool CloseToTray { get; set; } = true;
+    /// <summary>Мастер первоначальной настройки доведён до конца: записывается ТОЛЬКО после нажатия «Завершить» на последнем шаге и успешного сохранения. Хранится в настройках в постоянном каталоге данных
+    /// (%LOCALAPPDATA%\\RustCompanion), вне каталога установки, поэтому переживает обновление и переустановку поверх существующих данных.</summary>
+    public bool SetupWizardSeen { get; set; }
+    /// <summary>Мастер был автоматически показан на новой установке, но не завершён (окно или приложение закрыли раньше). Пока true и SetupWizardSeen=false, при запуске мастер открывается снова.</summary>
+    public bool SetupWizardPending { get; set; }
     public bool ServerMonitoringEnabled { get; set; } = true;
     public bool SteamMonitoringEnabled { get; set; } = true;
     public string SteamApiBaseUrl { get; set; } = "https://api.steampowered.com";

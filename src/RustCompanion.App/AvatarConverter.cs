@@ -15,9 +15,12 @@ public sealed class AvatarConverter : IValueConverter
 {
     private static readonly Dictionary<string, BitmapImage> Cache = new();   // доступ только из UI-потока (конвертеры вызываются в нём)
 
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => Resolve(value as string);
+
+    /// <summary>Картинка по https-адресу аватарки (с кэшем) либо null, если адреса нет или он недопустим.</summary>
+    public static BitmapImage? Resolve(string? s)
     {
-        if (value is not string s || !Uri.TryCreate(s, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return null;
+        if (s is null || !Uri.TryCreate(s, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return null;
         if (Cache.TryGetValue(s, out var cached)) return cached;
         try
         {

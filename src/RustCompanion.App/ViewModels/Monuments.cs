@@ -27,6 +27,8 @@ public sealed partial class MonumentItemViewModel : ObservableObject
     private readonly MonumentsViewModel _parent;
     private ForecastResult? _forecast;
     public TrackedMonument Tracked { get; }
+    /// <summary>Последний рассчитанный прогноз респавна (для сводки «Мониторинга»).</summary>
+    public ForecastResult? Forecast => _forecast;
     public ObservableCollection<PressItemViewModel> Presses { get; } = new();
     public MonumentItemViewModel(TrackedMonument t, MonumentsViewModel p) { Tracked = t; _parent = p; }
     public string Name => Tracked.Name;

@@ -62,4 +62,8 @@ public sealed class PlayerEntry
 }
 public sealed record SteamPlayerStatus(
     string SteamId, string? PersonaName, int PersonaState, bool ProfilePublic,
-    bool? InRust, string? ReportedServer, DateTimeOffset FetchedAtUtc, string? AvatarUrl = null);
+    bool? InRust, string? ReportedServer, DateTimeOffset FetchedAtUtc, string? AvatarUrl = null,
+    DateTimeOffset? LastLogoffUtc = null, DateTimeOffset? AccountCreatedUtc = null, string? CountryCode = null);
+
+/// <summary>Время игрока в Rust по данным Steam (GetOwnedGames). Last14DaysMinutes — только то, что отдаёт Steam («за две недели»); 7-дневной статистики у Steam нет и она не вычисляется.</summary>
+public sealed record RustPlaytime(int TotalMinutes, int? Last14DaysMinutes, DateTimeOffset? LastPlayedUtc);
