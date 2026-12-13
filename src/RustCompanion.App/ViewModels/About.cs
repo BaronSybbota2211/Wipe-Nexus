@@ -11,7 +11,7 @@ using RustCompanion.Updates;
 
 namespace RustCompanion.App.ViewModels;
 
-/// <summary>Сведения о программе: версия и дата обновления обновляются при каждом выпуске (версия — в RustCompanion.App.csproj).</summary>
+/// <summary>Сведения о программе: версия и дата обновления обновляются при каждом выпуске (версия — в Directory.Build.props; здесь она читается из сборки).</summary>
 public static class AppInfo
 {
     public const string ProductName = "Wipe Nexus";

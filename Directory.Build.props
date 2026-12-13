@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    ЕДИНСТВЕННЫЙ источник версии Wipe Nexus. Из него берутся Version, AssemblyVersion, FileVersion и InformationalVersion всех проектов решения
+    (приложение RustCompanion.exe, Updater.exe, библиотеки Core/UpdateCore/RustPlus и тесты), а значит и версия в «О программе» и версия, которую
+    Updater сравнивает с тегом релиза. Версии в отдельных .csproj не задаются.
+
+    Нумерация Wipe Nexus начинается с 1.31.0.   Текущая версия: 1.31.0.   Следующая версия: 1.31.1.
+
+    Сторонний код (src/ThirdParty/RustPlusApi, MIT) в нумерацию не входит и свою версию не меняет.
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'RustPlusApi'">
+    <Version>1.31.0</Version>
+  </PropertyGroup>
+</Project>

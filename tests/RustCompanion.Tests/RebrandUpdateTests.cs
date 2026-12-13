@@ -7,11 +7,11 @@ namespace RustCompanion.Tests;
 /// <summary>Смена бренда на Wipe Nexus: обновления ищутся в новом репозитории и по-прежнему принимаются файлы со старым адресом (RustCompanion-). Сеть не нужна.</summary>
 public class RebrandUpdateTests
 {
-    private const string NewPfx = "https://github.com/BaronSybbota2211/Wipe-Nexus/releases/download/v1.30.0/";
-    private const string OldPfx = "https://github.com/BaronSybbota2211/RustCompanion-/releases/download/v1.30.0/";
+    private const string NewPfx = "https://github.com/BaronSybbota2211/Wipe-Nexus/releases/download/v1.31.1/";
+    private const string OldPfx = "https://github.com/BaronSybbota2211/RustCompanion-/releases/download/v1.31.1/";
 
     private static string Json(string prefix) =>
-        "{\"tag_name\":\"v1.30.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"RustCompanion-1.30.0-win-x64.zip\",\"size\":5,\"browser_download_url\":\"" + prefix + "RustCompanion-1.30.0-win-x64.zip\"}]}";
+        "{\"tag_name\":\"v1.31.1\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"RustCompanion-1.31.1-win-x64.zip\",\"size\":5,\"browser_download_url\":\"" + prefix + "RustCompanion-1.31.1-win-x64.zip\"}]}";
 
     private sealed class Stub : HttpMessageHandler
     {
@@ -35,7 +35,7 @@ public class RebrandUpdateTests
     public void Parse_AcceptsReleaseFiles_FromNewAndLegacyRepositoryName(string prefix)
     {
         var (info, err) = GitHubReleases.Parse(Json(prefix));
-        Assert.Null(err); Assert.NotNull(info); Assert.Equal("RustCompanion-1.30.0-win-x64.zip", info!.Package.Name);   // имя архива остаётся RustCompanion*.zip: так его ищут уже установленные версии
+        Assert.Null(err); Assert.NotNull(info); Assert.Equal("RustCompanion-1.31.1-win-x64.zip", info!.Package.Name);   // имя архива остаётся RustCompanion*.zip: так его ищут уже установленные версии
     }
 
     [Theory]
@@ -60,7 +60,7 @@ public class RebrandUpdateTests
     {
         var s = new Stub { Respond = r => r.RequestUri!.AbsoluteUri.Contains("/Wipe-Nexus/") ? new HttpResponseMessage(HttpStatusCode.NotFound) : Ok(Json(OldPfx)) };
         var r = await new UpdateClient(new HttpClient(s)).GetLatestAsync(default);
-        Assert.Equal(LatestKind.Ok, r.Kind); Assert.Equal(new Version(1, 30, 0, 0), r.Info!.Version);
+        Assert.Equal(LatestKind.Ok, r.Kind); Assert.Equal(new Version(1, 31, 1, 0), r.Info!.Version);
         Assert.Equal(2, s.Urls.Count); Assert.Contains("/RustCompanion-/releases/latest", s.Urls[1]);
     }
 
@@ -86,7 +86,7 @@ public class RebrandUpdateTests
         try
         {
             using var c = new UpdateClient(new HttpClient(s));
-            await Assert.ThrowsAsync<HttpRequestException>(() => c.DownloadAsync(new ReleaseAsset("RustCompanion-1.30.0-win-x64.zip", OldPfx + "RustCompanion-1.30.0-win-x64.zip", 5, null), Path.Combine(dir, "a.zip"), null, default));
+            await Assert.ThrowsAsync<HttpRequestException>(() => c.DownloadAsync(new ReleaseAsset("RustCompanion-1.31.1-win-x64.zip", OldPfx + "RustCompanion-1.31.1-win-x64.zip", 5, null), Path.Combine(dir, "a.zip"), null, default));
             Assert.Single(s.Urls);   // запрос выполнен, т.е. адрес принят
         }
         finally { Directory.Delete(dir, true); }

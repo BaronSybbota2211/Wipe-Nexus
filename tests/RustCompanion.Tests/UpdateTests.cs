@@ -111,9 +111,9 @@ public class UpdateClientTests
     public async Task OkResponse_IsParsed_ToReleaseInfo()
     {
         var (c, s) = Make();
-        s.Respond = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"tag_name\":\"v1.30.0\",\"assets\":[{\"name\":\"RustCompanion-1.30.0-win-x64.zip\",\"size\":5,\"browser_download_url\":\"https://github.com/BaronSybbota2211/RustCompanion-/releases/download/v1.30.0/RustCompanion-1.30.0-win-x64.zip\"}]}", Encoding.UTF8, "application/json") };
+        s.Respond = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"tag_name\":\"v1.31.1\",\"assets\":[{\"name\":\"RustCompanion-1.31.1-win-x64.zip\",\"size\":5,\"browser_download_url\":\"https://github.com/BaronSybbota2211/RustCompanion-/releases/download/v1.31.1/RustCompanion-1.31.1-win-x64.zip\"}]}", Encoding.UTF8, "application/json") };
         var r = await c.GetLatestAsync(default);
-        Assert.Equal(LatestKind.Ok, r.Kind); Assert.Equal(new Version(1, 30, 0, 0), r.Info!.Version);
+        Assert.Equal(LatestKind.Ok, r.Kind); Assert.Equal(new Version(1, 31, 1, 0), r.Info!.Version);
     }
 
     [Fact]

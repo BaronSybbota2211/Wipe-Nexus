@@ -7,7 +7,7 @@
     <AssemblyName>Updater</AssemblyName>
     <RootNamespace>RustCompanion.Updater</RootNamespace>
     <ApplicationIcon>..\RustCompanion.App\Resources\app.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <!-- Версия задаётся в Directory.Build.props и совпадает с версией приложения. -->
     <Product>Wipe Nexus Updater</Product>
     <AssemblyTitle>Wipe Nexus Updater</AssemblyTitle>
     <Description>Обновление Wipe Nexus из GitHub Releases</Description>

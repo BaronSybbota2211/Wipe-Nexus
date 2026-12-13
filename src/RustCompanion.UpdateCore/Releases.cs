@@ -111,7 +111,7 @@ public sealed class UpdateClient : IDisposable
     public UpdateClient(HttpClient? http = null, string owner = GitHubReleases.Owner, string repo = GitHubReleases.Repo)
     {
         _own = http is null; _http = http ?? new HttpClient { Timeout = TimeSpan.FromMinutes(15) }; _owner = owner; _repo = repo;
-        if (!_http.DefaultRequestHeaders.UserAgent.Any()) _http.DefaultRequestHeaders.UserAgent.ParseAdd("RustCompanion-Updater/1.0");
+        if (!_http.DefaultRequestHeaders.UserAgent.Any()) _http.DefaultRequestHeaders.UserAgent.ParseAdd("RustCompanion-Updater/" + (typeof(GitHubReleases).Assembly.GetName().Version?.ToString(3) ?? "0.0.0"));
     }
 
     public async Task<LatestResult> GetLatestAsync(CancellationToken ct)

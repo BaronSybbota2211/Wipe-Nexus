@@ -41,7 +41,7 @@ public sealed class SteamServerBrowser
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.UserAgent.ParseAdd("RustCompanion/1.0");
+            req.Headers.UserAgent.ParseAdd("RustCompanion/" + (typeof(SteamServerBrowser).Assembly.GetName().Version?.ToString(3) ?? "0.0.0"));
             using var resp = await _http.SendAsync(req, cts.Token);
             var code = (int)resp.StatusCode;
             LastRequestInfo = $"Steam GetServerList → HTTP {code}, {sw.ElapsedMilliseconds} мс";
