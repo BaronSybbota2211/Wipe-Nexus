@@ -1,4 +1,4 @@
-name: Build and publish RustCompanion release
+name: Build and publish Wipe Nexus release
 
 on:
   push:
@@ -26,13 +26,13 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          [xml]$project = Get-Content "src/RustCompanion.App/RustCompanion.App.csproj"
+          [xml]$project = Get-Content "Directory.Build.props"
           $version = ($project.Project.PropertyGroup |
             Where-Object { $_.Version } |
             Select-Object -First 1 -ExpandProperty Version)
 
-          if ($version -ne "1.30.0") {
-            throw "Expected version 1.30.0, got $version"
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "Version was not found in Directory.Build.props"
           }
 
           if ($env:GITHUB_REF_NAME -ne "v$version") {
@@ -100,7 +100,7 @@ jobs:
         run: |
           $tag = "v$env:VERSION"
           gh release create $tag $env:ZIP "$env:ZIP.sha256" `
-            --title "Rust Companion $env:VERSION" `
+            --title "Wipe Nexus $env:VERSION" `
             --notes "Stage 39: Steam avatar support in Watch and Rust+ team, cached Steam profile images. Includes Stage 38 own server fixes. Windows x64. SHA-256 included." `
             --latest
 
