@@ -38,7 +38,8 @@ jobs:
             Where-Object { $_ } |
             Select-Object -First 1
 
-          if (-not $version -or $version -notmatch '^\d+\.\d+\.\d+$') {
+          $parsedVersion = $null
+          if (-not $version -or -not [Version]::TryParse($version, [ref]$parsedVersion)) {
             throw "Invalid or missing version in Directory.Build.props"
           }
 

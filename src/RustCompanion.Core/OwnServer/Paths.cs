@@ -73,7 +73,9 @@ public sealed class OwnServerPaths
         {
             if (!File.Exists(RustExe) || !File.Exists(Manifest)) return false;
             var f = ManifestStateFlags;
-            return f is null || (f.Value & 4) != 0;
+            // Только 4 (FullyInstalled) и 6 (FullyInstalled + обновление доступно) означают готовую установку.
+            // Составные состояния вроде 1062 также содержат бит 4, но обозначают незавершённое обновление.
+            return f is null || f.Value is 4 or 6;
         }
     }
 

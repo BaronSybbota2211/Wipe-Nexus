@@ -272,6 +272,7 @@ public sealed class SteamCmdService
             progress?.Report(new SteamCmdProgress("Загрузка SteamCMD", null, "Скачиваю SteamCMD: " + label + "…"));
             try { await download().ConfigureAwait(false); ValidateZip(PartFile); ExtractSteamCmdZip(PartFile); TryDelete(PartFile); return true; }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }                            // частичный файл сохраняется
+            catch (Exception) when (ct.IsCancellationRequested) { throw new OperationCanceledException("Загрузка SteamCMD отменена.", null, ct); } // отмена имеет приоритет над ошибкой потока
             catch (InvalidDataException ex) { TryDelete(PartFile); failures.Add(label + ": " + Describe(ex)); return false; }   // повреждён — начнём заново
             catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or AuthenticationException or Win32Exception)
             { failures.Add(label + ": " + Describe(ex)); return false; }                                              // частичный файл сохраняется
